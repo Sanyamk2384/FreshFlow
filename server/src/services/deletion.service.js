@@ -4,6 +4,7 @@ import { Product } from "../models/Product.model.js";
 import { Batch } from "../models/Batch.model.js";
 import { Sale } from "../models/Sale.model.js";
 import { Upload } from "../models/Upload.model.js";
+import { roundQty } from "../utils/quantity.js";
 
 // Deleting is always for one account and always cascades:
 // - a store takes its inventory batches and sales with it,
@@ -107,13 +108,28 @@ export const deleteSelection = async (ownerId, selection, user) => {
       for (const upload of plan.salesUploads) {
         for (const { batch, quantity } of upload.stockDeductions || []) {
           const key = batch.toString();
-          restock.set(key, { batch, quantity: (restock.get(key)?.quantity || 0) + quantity });
+          restock.set(key, { batch, quantity: roundQty((restock.get(key)?.quantity || 0) + quantity) });
         }
       }
       if (restock.size) {
         await Batch.bulkWrite(
           [...restock.values()].map(({ batch, quantity }) => ({
-            updateOne: { filter: { _id: batch }, update: { $inc: { quantityRemaining: quantity } } },
+            // Pipeline update so decimal stock (kg) is rounded, never above what was received.
+            updateOne: {
+              filter: { _id: batch },
+              update: [
+                {
+                  $set: {
+                    quantityRemaining: {
+                      $min: [
+                        "$initialQuantity",
+                        { $round: [{ $add: ["$quantityRemaining", quantity] }, 3] },
+                      ],
+                    },
+                  },
+                },
+              ],
+            },
           })),
           { session },
         );

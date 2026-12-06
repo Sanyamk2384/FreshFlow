@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { isValidQuantity } from "../utils/quantity.js";
 
 const saleSchema = new mongoose.Schema(
   {
@@ -16,8 +17,8 @@ const saleSchema = new mongoose.Schema(
     quantitySold: {
       type: Number,
       required: true,
-      min: 1,
-      validate: Number.isSafeInteger,
+      min: 0.001,
+      validate: isValidQuantity,
     },
     totalAmount: { type: Number, required: true, min: 0 },
     batchId: { type: String, trim: true },

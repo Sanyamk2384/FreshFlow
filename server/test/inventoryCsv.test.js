@@ -20,12 +20,26 @@ test("CSV row validators treat SKU/store codes as strings and reject invalid qua
   assert.equal(inventory.isValid, true);
   assert.equal(inventory.data.sku, "SKU-1");
 
+  // Loose items are weighed, so up to 3 decimals are allowed...
   assert.equal(
     validateInventoryRow({
       batch_id: "B-1",
       sku: "SKU-1",
       store_code: "STORE-1",
       quantity_current: "1.5",
+      quantity_received: "2.25",
+      expiry_date: "2027-01-01",
+      received_date: "2026-01-01",
+    }).isValid,
+    true,
+  );
+  // ...but not more precise than a gram.
+  assert.equal(
+    validateInventoryRow({
+      batch_id: "B-1",
+      sku: "SKU-1",
+      store_code: "STORE-1",
+      quantity_current: "1.2345",
       quantity_received: "2",
       expiry_date: "2027-01-01",
       received_date: "2026-01-01",
@@ -106,4 +120,37 @@ test("FIFO allocation consumes older stock first and keeps cumulative deductions
     ["new", 4],
   ]);
   assert.equal(allocateFifoStock(batches, 2, deductions), 1);
+});
+
+test("sales validator accepts weighed quantities and product barcodes are optional digits", () => {
+  const sale = validateSalesRow({
+    sku: "TOM-1", store_code: "S1", quantity_sold: "0.75", date: "2026-01-01", revenue: "30",
+  });
+  assert.equal(sale.isValid, true);
+  assert.equal(sale.data.quantitySold, 0.75);
+
+  const base = { sku: "P1", name: "Milk", category: "Dairy", cost_price: "30", selling_price: "40", unit: "pcs", shelf_life: "3" };
+  assert.equal(validateProductRow(base).isValid, true);
+  assert.equal(validateProductRow(base).data.barcode, undefined);
+  assert.equal(validateProductRow({ ...base, barcode: "8901234567890" }).data.barcode, "8901234567890");
+  assert.equal(validateProductRow({ ...base, barcode: "89-01" }).isValid, false);
+});
+
+test("allocation only uses batches on the shelf on the sale date and handles decimals", () => {
+  const day = (d) => new Date(`2026-03-${d}T00:00:00Z`);
+  const batches = [
+    { id: "expired", remaining: 5, receivedDate: day("01"), expirationDate: day("05") },
+    { id: "current", remaining: 1.5, receivedDate: day("04"), expirationDate: day("10") },
+    { id: "future", remaining: 9, receivedDate: day("08"), expirationDate: day("20") },
+  ];
+  const deductions = new Map();
+  // On the 6th the first batch has expired and the third hasn't arrived yet.
+  assert.equal(allocateFifoStock(batches, 0.3, deductions, day("06")), 0);
+  assert.equal(allocateFifoStock(batches, 0.2, deductions, day("06")), 0);
+  assert.deepEqual([...deductions.keys()], ["current"]);
+  assert.equal(batches[1].remaining, 1); // 1.5 - 0.3 - 0.2, no float noise
+  assert.equal(allocateFifoStock(batches, 2, deductions, day("06")), 1);
+  // On the 3rd only the first batch was on the shelf.
+  assert.equal(allocateFifoStock(batches, 2, new Map(), day("03")), 0);
+  assert.equal(batches[0].remaining, 3);
 });

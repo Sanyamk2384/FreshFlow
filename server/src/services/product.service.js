@@ -4,7 +4,7 @@ import { Product } from "../models/Product.model.js";
 const invalidRequest = (message) => Object.assign(new Error(message), { status: 400 });
 const notFound = (message) => Object.assign(new Error(message), { status: 404 });
 
-const PRODUCT_FIELDS = ["sku", "name", "category", "costPrice", "sellingPrice", "unit", "shelfLife"];
+const PRODUCT_FIELDS = ["sku", "name", "category", "costPrice", "sellingPrice", "unit", "shelfLife", "barcode"];
 const pick = (data) =>
   Object.fromEntries(Object.entries(data || {}).filter(([key]) => PRODUCT_FIELDS.includes(key)));
 
@@ -29,9 +29,16 @@ export const updateProduct = async (id, updateData, ownerId) => {
   if (Object.keys(filteredUpdates).length === 0)
     throw invalidRequest("No valid fields to update");
 
+  // A blank barcode in the edit form means "remove the barcode".
+  const update = { $set: filteredUpdates };
+  if (filteredUpdates.barcode != null && String(filteredUpdates.barcode).trim() === "") {
+    delete filteredUpdates.barcode;
+    update.$unset = { barcode: 1 };
+  }
+
   const updatedProduct = await Product.findOneAndUpdate(
     { _id: id, owner: ownerId },
-    { $set: filteredUpdates },
+    update,
     { new: true, runValidators: true },
   );
   if (!updatedProduct) throw notFound("Product not found");

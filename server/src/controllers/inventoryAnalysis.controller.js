@@ -31,7 +31,7 @@ export const getLatestInventoryAnalysisReport = async (req, res) => {
       return res.status(400).json({ success: false, message: "Invalid store ID" });
     }
     const query = { owner: req.user.id };
-    if (storeId) query.storeId = storeId;
+    query.storeId = storeId || null;
 
     const latestReport = await InventoryAnalysisReport.findOne(query).sort({
       createdAt: -1,

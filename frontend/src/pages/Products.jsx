@@ -18,6 +18,7 @@ import ConfirmDeleteModal from "../components/ConfirmDeleteModal.jsx";
 import Pagination from "../components/Pagination.jsx";
 import useSelection from "../hooks/useSelection.js";
 import { formatCurrency, formatNumber } from "../utils/format.js";
+import { DEPARTMENT_CATEGORIES } from "../utils/categories.js";
 
 const PAGE_SIZE = 25;
 
@@ -37,7 +38,17 @@ function ProductForm({ initialValues, onSubmit, onCancel, submitting, serverErro
         <Input label="Name" error={errors.name?.message} {...register("name", { required: "Required" })} />
       </div>
       <div className="grid grid-cols-2 gap-4">
-        <Input label="Category" error={errors.category?.message} {...register("category", { required: "Required" })} />
+        <Input
+          label="Category"
+          list="department-categories"
+          error={errors.category?.message}
+          {...register("category", { required: "Required" })}
+        />
+        <datalist id="department-categories">
+          {DEPARTMENT_CATEGORIES.map((c) => (
+            <option key={c} value={c} />
+          ))}
+        </datalist>
         <Select label="Unit" error={errors.unit?.message} {...register("unit", { required: "Required" })}>
           {UNITS.map((u) => (
             <option key={u} value={u}>
@@ -68,6 +79,17 @@ function ProductForm({ initialValues, onSubmit, onCancel, submitting, serverErro
           {...register("shelfLife", { required: "Required", valueAsNumber: true, min: 1 })}
         />
       </div>
+
+      <Input
+        label="Barcode (optional)"
+        inputMode="numeric"
+        placeholder="e.g. 8901058851427"
+        error={errors.barcode?.message}
+        {...register("barcode", {
+          pattern: { value: /^\d{8,14}$/, message: "8-14 digits" },
+          setValueAs: (v) => String(v ?? "").trim(),
+        })}
+      />
 
       {serverError && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-danger">{serverError}</p>}
 
@@ -294,7 +316,7 @@ export default function Products() {
             initialValues={
               modal.mode === "edit"
                 ? modal.product
-                : { sku: "", name: "", category: "", unit: "pcs", costPrice: 0, sellingPrice: 0, shelfLife: 7 }
+                : { sku: "", name: "", category: "", unit: "pcs", costPrice: 0, sellingPrice: 0, shelfLife: 7, barcode: "" }
             }
             onSubmit={modal.mode === "create" ? handleCreate : handleUpdate}
             onCancel={() => setModal(null)}

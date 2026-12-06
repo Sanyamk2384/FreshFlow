@@ -3,8 +3,10 @@ import { useCallback, useMemo, useState } from "react";
 /**
  * Checkbox selection for a list shown in pages.
  * pageIds: ids visible on the current page; allIds: every id matching the filters.
+ * For lists paged on the server, pass allIds = null with { total, loadAllIds }:
+ * loadAllIds() resolves to every matching id and is only called on "select all".
  */
-export default function useSelection(pageIds, allIds) {
+export default function useSelection(pageIds, allIds, { total, loadAllIds } = {}) {
   const [selected, setSelected] = useState(() => new Set());
 
   const toggle = useCallback((id) => {
@@ -19,7 +21,9 @@ export default function useSelection(pageIds, allIds) {
   const pageSelectedCount = useMemo(() => pageIds.filter((id) => selected.has(id)).length, [pageIds, selected]);
   const allPageSelected = pageIds.length > 0 && pageSelectedCount === pageIds.length;
   const somePageSelected = pageSelectedCount > 0 && !allPageSelected;
-  const allSelected = allIds.length > 0 && allIds.every((id) => selected.has(id));
+  const allSelected = allIds
+    ? allIds.length > 0 && allIds.every((id) => selected.has(id))
+    : total > 0 && selected.size >= total;
 
   const togglePage = useCallback(() => {
     setSelected((prev) => {
@@ -30,7 +34,10 @@ export default function useSelection(pageIds, allIds) {
     });
   }, [pageIds]);
 
-  const selectAll = useCallback(() => setSelected(new Set(allIds)), [allIds]);
+  const selectAll = useCallback(async () => {
+    const ids = allIds ?? (await loadAllIds());
+    setSelected(new Set(ids));
+  }, [allIds, loadAllIds]);
   const clear = useCallback(() => setSelected(new Set()), []);
 
   return {

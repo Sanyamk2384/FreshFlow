@@ -27,6 +27,23 @@ const productForecastSchema = new mongoose.Schema({
   },
 });
 
+// Daily forecast for one product in one store, starting at forecastStartDate.
+const seriesForecastSchema = new mongoose.Schema(
+  {
+    productId: { type: mongoose.Schema.Types.ObjectId, ref: "Product", required: true },
+    storeId: { type: mongoose.Schema.Types.ObjectId, ref: "Store", required: true },
+    daily: { type: [Number], default: [] },
+    totalQuantity: { type: Number, min: 0 },
+    historyDays: { type: Number },
+  },
+  { _id: false },
+);
+
+const errorScoreSchema = new mongoose.Schema(
+  { dailyWape: Number, weeklyWape: Number, bias: Number },
+  { _id: false },
+);
+
 const predictionReportSchema = new mongoose.Schema(
   {
     owner: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
@@ -43,7 +60,7 @@ const predictionReportSchema = new mongoose.Schema(
     modelUsed: {
       type: String,
       required: true,
-      enum: ["random_forest", "gradient_boosting"],
+      enum: ["random_forest", "gradient_boosting", "global_gbm"],
     },
     forecastDays: {
       type: Number,
@@ -56,6 +73,28 @@ const predictionReportSchema = new mongoose.Schema(
       required: true,
     },
     productForecasts: [productForecastSchema],
+    forecastStartDate: { type: Date },
+    trainingDays: { type: Number },
+    seriesForecasts: [seriesForecastSchema],
+    // Backtest: the last 28 days hidden, forecast, and compared with simple rules.
+    metrics: {
+      holdoutDays: Number,
+      holdoutStart: String,
+      model: errorScoreSchema,
+      baselines: {
+        last28DayAverage: errorScoreSchema,
+        sameWeekdayLast4Weeks: errorScoreSchema,
+      },
+    },
+    // Sales multiplier at each discount %, learned from past discounts, by category.
+    discountLift: [
+      {
+        _id: false,
+        category: String,
+        lifts: [{ _id: false, discount: Number, multiplier: Number }],
+      },
+    ],
+    runSeconds: { type: Number },
   },
   { timestamps: true },
 );

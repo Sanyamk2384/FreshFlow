@@ -1,6 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
-import { listInventoryBatches, createInventoryBatch, updateInventoryBatch } from "../api/inventory.js";
+import {
+  listInventoryBatches,
+  listInventoryBatchIds,
+  getInventorySummary,
+  createInventoryBatch,
+  updateInventoryBatch,
+} from "../api/inventory.js";
 import { fetchAll } from "../api/fetchAll.js";
 import { listStores } from "../api/stores.js";
 import { listProducts } from "../api/products.js";
@@ -19,8 +25,9 @@ import Checkbox from "../components/Checkbox.jsx";
 import SelectionBar from "../components/SelectionBar.jsx";
 import ConfirmDeleteModal from "../components/ConfirmDeleteModal.jsx";
 import Pagination from "../components/Pagination.jsx";
+import StatCard from "../components/StatCard.jsx";
 import useSelection from "../hooks/useSelection.js";
-import { formatDate, formatNumber } from "../utils/format.js";
+import { formatCurrency, formatDate, formatNumber } from "../utils/format.js";
 
 const PAGE_SIZE = 25;
 
@@ -61,12 +68,14 @@ function AddBatchForm({ products, stores, onSubmit, onCancel, submitting, server
         <Input
           label="Quantity received"
           type="number"
+          step="0.001"
           error={errors.initialQuantity?.message}
           {...register("initialQuantity", { required: "Required", valueAsNumber: true, min: 0 })}
         />
         <Input
           label="Quantity remaining"
           type="number"
+          step="0.001"
           error={errors.quantityRemaining?.message}
           {...register("quantityRemaining", { required: "Required", valueAsNumber: true, min: 0 })}
         />
@@ -120,12 +129,14 @@ function EditBatchForm({ batch, onSubmit, onCancel, submitting, serverError }) {
         <Input
           label="Quantity received"
           type="number"
+          step="0.001"
           error={errors.initialQuantity?.message}
           {...register("initialQuantity", { required: "Required", valueAsNumber: true, min: 0 })}
         />
         <Input
           label="Quantity remaining"
           type="number"
+          step="0.001"
           error={errors.quantityRemaining?.message}
           {...register("quantityRemaining", { required: "Required", valueAsNumber: true, min: 0 })}
         />
@@ -149,10 +160,49 @@ function EditBatchForm({ batch, onSubmit, onCancel, submitting, serverError }) {
   );
 }
 
+const STATUS_TABS = [
+  { value: "onShelf", label: "On shelf", hint: "Stock you can still sell, first-expiry-first-out" },
+  { value: "expired", label: "Expired (waste)", hint: "Stock left over after its expiry date, newest first" },
+  { value: "soldOut", label: "Sold out", hint: "Batches with nothing left, newest first" },
+  { value: "all", label: "All", hint: "Every batch, latest expiry first" },
+];
+
+// FEFO for stock on the shelf; history views show the most recent first.
+const sortFor = (status) =>
+  status === "onShelf"
+    ? { sortField: "expirationDate", sortOrder: "asc" }
+    : status === "soldOut"
+      ? { sortField: "receivedDate", sortOrder: "desc" }
+      : { sortField: "expirationDate", sortOrder: "desc" };
+
+const useDebounced = (value, ms) => {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return debounced;
+};
+
+function ExpiryCell({ date }) {
+  const days = daysUntil(date);
+  return (
+    <div className="flex items-center gap-2">
+      <span>{formatDate(date)}</span>
+      {/* A batch can't be sold on its expiry date: 1 = today is the last day. */}
+      {days <= 0 && <Badge tone="danger">Expired</Badge>}
+      {days === 1 && <Badge tone="danger">Last day</Badge>}
+      {days > 1 && days <= 3 && <Badge tone="warning">{days} days</Badge>}
+    </div>
+  );
+}
+
 export default function Inventory() {
-  const [state, setState] = useState({ loading: true, error: null, batches: [] });
+  const [state, setState] = useState({ loading: true, error: null, batches: [], total: 0, pages: 1 });
+  const [summary, setSummary] = useState(null);
   const [stores, setStores] = useState([]);
   const [products, setProducts] = useState([]);
+  const [status, setStatus] = useState("onShelf");
   const [storeId, setStoreId] = useState("");
   const [category, setCategory] = useState("");
   const [search, setSearch] = useState("");
@@ -162,49 +212,66 @@ export default function Inventory() {
   const [page, setPage] = useState(1);
   const [confirm, setConfirm] = useState(null); // { selection, names }
   const [notice, setNotice] = useState("");
+  const debouncedSearch = useDebounced(search.trim(), 300);
 
   useEffect(() => {
     fetchAll(listStores, "stores").then(setStores).catch(() => {});
     fetchAll(listProducts, "products").then(setProducts).catch(() => {});
   }, []);
 
-  const load = (selectedStoreId) => {
+  const filters = useMemo(
+    () => ({
+      status,
+      storeId: storeId || undefined,
+      category: category || undefined,
+      search: debouncedSearch || undefined,
+    }),
+    [status, storeId, category, debouncedSearch],
+  );
+
+  // Only the newest request may update the list (filters can change mid-flight).
+  const requestId = useRef(0);
+  const load = useCallback(() => {
+    const id = ++requestId.current;
+    const isLatest = () => id === requestId.current;
     setState((s) => ({ ...s, loading: true, error: null }));
-    fetchAll(listInventoryBatches, "batches", { storeId: selectedStoreId || undefined, sortField: "expirationDate" })
-      .then((batches) => setState({ loading: false, error: null, batches }))
-      .catch((error) => setState({ loading: false, error: extractErrorMessage(error), batches: [] }));
+    listInventoryBatches({ ...filters, ...sortFor(filters.status), page, limit: PAGE_SIZE })
+      .then((res) =>
+        isLatest() &&
+        setState({
+          loading: false,
+          error: null,
+          batches: res.batches || [],
+          total: res.pagination?.total ?? 0,
+          pages: Math.max(1, res.pagination?.pages ?? 1),
+        }),
+      )
+      .catch((error) => isLatest() && setState({ loading: false, error: extractErrorMessage(error), batches: [], total: 0, pages: 1 }));
+  }, [filters, page]);
+
+  const loadSummary = useCallback(() => {
+    getInventorySummary({ storeId: storeId || undefined })
+      .then(setSummary)
+      .catch(() => setSummary(null));
+  }, [storeId]);
+
+  useEffect(load, [load]);
+  useEffect(loadSummary, [loadSummary]);
+
+  const reload = () => {
+    load();
+    loadSummary();
   };
-
-  useEffect(() => load(storeId), [storeId]);
-
-  const categoryBySku = useMemo(() => {
-    const map = {};
-    products.forEach((p) => { map[p.sku] = p.category; });
-    return map;
-  }, [products]);
 
   const categories = useMemo(() => [...new Set(products.map((p) => p.category))].sort(), [products]);
 
-  const filtered = useMemo(() => {
-    return state.batches.filter((b) => {
-      const sku = b.productId?.sku || "";
-      const name = b.productId?.name || "";
-      const matchesCategory = !category || categoryBySku[sku] === category;
-      const matchesSearch =
-        !search || name.toLowerCase().includes(search.toLowerCase()) || b.batchId.toLowerCase().includes(search.toLowerCase());
-      return matchesCategory && matchesSearch;
-    });
-  }, [state.batches, category, search, categoryBySku]);
-
-  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const currentPage = Math.min(page, pages);
-  const pageItems = useMemo(
-    () => filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
-    [filtered, currentPage],
-  );
-  const pageIds = useMemo(() => pageItems.map((b) => b._id), [pageItems]);
-  const allIds = useMemo(() => filtered.map((b) => b._id), [filtered]);
-  const selection = useSelection(pageIds, allIds);
+  const pageIds = useMemo(() => state.batches.map((b) => b._id), [state.batches]);
+  const loadAllIds = useCallback(async () => {
+    const res = await listInventoryBatchIds(filters);
+    if (res.truncated) setNotice(`Only the first ${formatNumber(res.ids.length)} batches can be selected at once.`);
+    return res.ids;
+  }, [filters]);
+  const selection = useSelection(pageIds, null, { total: state.total, loadAllIds });
   const { clear: clearSelection } = selection;
 
   // A new search or filter starts from page 1 with nothing ticked, so hidden
@@ -212,7 +279,7 @@ export default function Inventory() {
   useEffect(() => {
     setPage(1);
     clearSelection();
-  }, [search, category, storeId, clearSelection]);
+  }, [filters, clearSelection]);
 
   const openDeleteConfirm = () => {
     const byId = new Map(state.batches.map((b) => [b._id, b]));
@@ -226,7 +293,7 @@ export default function Inventory() {
     setConfirm(null);
     clearSelection();
     setNotice(`Deleted ${formatNumber(deleted.batches)} inventory batch${deleted.batches === 1 ? "" : "es"}.`);
-    load(storeId);
+    reload();
   };
 
   const handleCreate = async (values) => {
@@ -235,7 +302,7 @@ export default function Inventory() {
     try {
       await createInventoryBatch(values);
       setModal(null);
-      load(storeId);
+      reload();
     } catch (error) {
       setFormError(extractErrorMessage(error, "Could not save batch."));
     } finally {
@@ -249,7 +316,7 @@ export default function Inventory() {
     try {
       await updateInventoryBatch(modal.batch._id, values);
       setModal(null);
-      load(storeId);
+      reload();
     } catch (error) {
       setFormError(extractErrorMessage(error, "Could not update batch."));
     } finally {
@@ -257,14 +324,58 @@ export default function Inventory() {
     }
   };
 
+  const activeTab = STATUS_TABS.find((t) => t.value === status);
+  const currentPage = Math.min(page, state.pages);
+
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="font-display text-2xl text-ink">Inventory batches</h1>
-          <p className="mt-1 text-sm text-muted">Sorted first-expiry-first-out (FEFO)</p>
+          <p className="mt-1 text-sm text-muted">{activeTab.hint}</p>
         </div>
         <Button onClick={() => { setFormError(""); setModal({ mode: "create" }); }}>Add batch</Button>
+      </div>
+
+      {summary && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <StatCard
+            label="Stock on shelf"
+            value={formatCurrency(summary.onShelfStock.sellingValue)}
+            hint={`${formatNumber(summary.counts.onShelf)} batches, ${formatNumber(summary.onShelfStock.products)} products (selling price)`}
+          />
+          <StatCard
+            label="Expired unsold (waste)"
+            value={formatCurrency(summary.expiredStock.costValue)}
+            hint={`${formatNumber(summary.counts.expired)} batches, at cost price`}
+            tone="danger"
+          />
+          <StatCard
+            label="Batches sold out"
+            value={formatNumber(summary.counts.soldOut)}
+            hint={`of ${formatNumber(summary.counts.all)} batches recorded`}
+            tone="success"
+          />
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Batch status">
+        {STATUS_TABS.map((tab) => (
+          <button
+            key={tab.value}
+            role="tab"
+            aria-selected={status === tab.value}
+            onClick={() => setStatus(tab.value)}
+            className={`rounded-full border px-4 py-1.5 text-sm font-medium transition-colors ${
+              status === tab.value
+                ? "border-ink bg-ink text-canvas"
+                : "border-hairline text-muted hover:border-ink hover:text-ink"
+            }`}
+          >
+            {tab.label}
+            {summary && <span className="ml-2 opacity-70">{formatNumber(summary.counts[tab.value])}</span>}
+          </button>
+        ))}
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row">
@@ -295,8 +406,8 @@ export default function Inventory() {
 
       <SelectionBar
         selection={selection}
-        totalCount={filtered.length}
-        pageCount={pageItems.length}
+        totalCount={state.total}
+        pageCount={state.batches.length}
         noun="batch"
         pluralNoun="batches"
         onDelete={openDeleteConfirm}
@@ -306,9 +417,16 @@ export default function Inventory() {
         {state.loading ? (
           <Spinner label="Loading inventory..." />
         ) : state.error ? (
-          <ErrorState message={state.error} onRetry={() => load(storeId)} />
-        ) : filtered.length === 0 ? (
-          <EmptyState title="No inventory batches found" description="Upload an inventory CSV or add a batch manually." />
+          <ErrorState message={state.error} onRetry={load} />
+        ) : state.batches.length === 0 ? (
+          <EmptyState
+            title="No inventory batches found"
+            description={
+              status === "onShelf" && !search && !category
+                ? "Nothing on the shelf right now. Upload an inventory CSV or add a batch manually."
+                : "Try another status, store, category or search."
+            }
+          />
         ) : (
           <>
           <Table
@@ -323,45 +441,41 @@ export default function Inventory() {
               "Batch", "Product", "Store", "Qty left", "Received", "Expires", "",
             ]}
           >
-            {pageItems.map((b) => {
-              const days = daysUntil(b.expirationDate);
-              return (
-                <tr key={b._id} className={selection.isSelected(b._id) ? "bg-surface-soft" : ""}>
-                  <td className="w-10 px-4 py-3">
-                    <Checkbox
-                      label={`Select batch ${b.batchId}`}
-                      checked={selection.isSelected(b._id)}
-                      onChange={() => selection.toggle(b._id)}
-                    />
-                  </td>
-                  <td className="px-4 py-3 font-mono text-xs text-muted">{b.batchId}</td>
-                  <td className="px-4 py-3 font-medium text-ink">{b.productId?.name || "-"}</td>
-                  <td className="px-4 py-3 text-muted">{b.storeId?.name || "-"}</td>
-                  <td className="px-4 py-3">{formatNumber(b.quantityRemaining)}</td>
-                  <td className="px-4 py-3 text-muted">{formatDate(b.receivedDate)}</td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-2">
-                      <span>{formatDate(b.expirationDate)}</span>
-                      {days <= 1 && <Badge tone="danger">{days <= 0 ? "Expired" : "1 day"}</Badge>}
-                      {days > 1 && days <= 3 && <Badge tone="warning">{days} days</Badge>}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="flex justify-end gap-2">
-                      <button
-                        className="text-xs font-medium text-ink underline"
-                        onClick={() => { setFormError(""); setModal({ mode: "edit", batch: b }); }}
-                      >
-                        Edit
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
+            {state.batches.map((b) => (
+              <tr key={b._id} className={selection.isSelected(b._id) ? "bg-surface-soft" : ""}>
+                <td className="w-10 px-4 py-3">
+                  <Checkbox
+                    label={`Select batch ${b.batchId}`}
+                    checked={selection.isSelected(b._id)}
+                    onChange={() => selection.toggle(b._id)}
+                  />
+                </td>
+                <td className="px-4 py-3 font-mono text-xs text-muted">{b.batchId}</td>
+                <td className="px-4 py-3 font-medium text-ink">{b.productId?.name || "-"}</td>
+                <td className="px-4 py-3 text-muted">{b.storeId?.name || "-"}</td>
+                <td className="px-4 py-3">
+                  {formatNumber(b.quantityRemaining)}
+                  {b.productId?.unit && b.productId.unit !== "pcs" && <span className="ml-1 text-xs text-muted">{b.productId.unit}</span>}
+                </td>
+                <td className="px-4 py-3 text-muted">{formatDate(b.receivedDate)}</td>
+                <td className="px-4 py-3">
+                  <ExpiryCell date={b.expirationDate} />
+                </td>
+                <td className="px-4 py-3 text-right">
+                  <div className="flex justify-end gap-2">
+                    <button
+                      className="text-xs font-medium text-ink underline"
+                      onClick={() => { setFormError(""); setModal({ mode: "edit", batch: b }); }}
+                    >
+                      Edit
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
           </Table>
           <div className="px-4 pb-4">
-            <Pagination page={currentPage} pages={pages} onPageChange={setPage} />
+            <Pagination page={currentPage} pages={state.pages} onPageChange={setPage} />
           </div>
           </>
         )}

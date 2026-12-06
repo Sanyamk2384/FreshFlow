@@ -3,6 +3,7 @@ const parsePrice = (value) => {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : Number.NaN;
 };
+export const isValidBarcode = (value) => /^\d{8,14}$/.test(String(value ?? "").trim());
 const toTrimmedString = (value) => (value == null ? "" : String(value).trim());
 
 export const validateProductRow = (row = {}) => {
@@ -29,10 +30,13 @@ export const validateProductRow = (row = {}) => {
     errors.push("Invalid unit");
   if (!Number.isSafeInteger(shelfLife) || shelfLife < 1)
     errors.push("Invalid shelf_life");
+  // Optional: the number printed under the product's barcode (EAN-8/UPC/EAN-13/GTIN-14).
+  const barcode = toTrimmedString(row.barcode);
+  if (barcode && !isValidBarcode(barcode)) errors.push("Invalid barcode (8-14 digits)");
 
   return {
     isValid: errors.length === 0,
     errors,
-    data: { sku, name, category, costPrice, sellingPrice, unit, shelfLife },
+    data: { sku, name, category, costPrice, sellingPrice, unit, shelfLife, ...(barcode && { barcode }) },
   };
 };

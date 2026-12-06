@@ -3,15 +3,14 @@ import { Batch } from "../models/Batch.model.js";
 import { Product } from "../models/Product.model.js";
 import { Store } from "../models/Store.model.js";
 import { validateInventoryRow } from "../validations/inventoryValidator.js";
+import { parseQuantity } from "../utils/quantity.js";
+import { batchStatusFilter } from "../utils/batchStatus.js";
 
 const invalidRequest = (message) =>
   Object.assign(new Error(message), { status: 400 });
 const notFound = (message) =>
   Object.assign(new Error(message), { status: 404 });
-const parseQuantity = (value) => {
-  if (value == null || String(value).trim() === "") return Number.NaN;
-  return Number(value);
-};
+
 
 // Every function is scoped to one account (`ownerId`): SKUs and store codes are
 // looked up only among that account's products and stores.
@@ -144,11 +143,11 @@ export const updateBatch = async (batchId, input, ownerId) => {
   const nextInitial = parseQuantity(
     updates.initialQuantity ?? existingBatch.initialQuantity,
   );
-  if (!Number.isSafeInteger(nextRemaining) || nextRemaining < 0)
+  if (Number.isNaN(nextRemaining))
     throw invalidRequest("Invalid quantityRemaining");
-  if (!Number.isSafeInteger(nextInitial) || nextInitial < nextRemaining)
+  if (Number.isNaN(nextInitial) || nextInitial < nextRemaining)
     throw invalidRequest(
-      "initialQuantity must be an integer at least as large as quantityRemaining",
+      "initialQuantity must be a number (max 3 decimals) at least as large as quantityRemaining",
     );
   updates.quantityRemaining = nextRemaining;
   updates.initialQuantity = nextInitial;
@@ -162,18 +161,45 @@ export const updateBatch = async (batchId, input, ownerId) => {
   return updatedBatch;
 };
 
+const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// Builds the batch query for the list filters. storeId/productId must already
+// be valid ObjectIds; search matches the batch ID or the product name.
+export const buildBatchQuery = async (
+  ownerId,
+  { storeId, productId, status = "all", search, category } = {},
+) => {
+  const query = { owner: ownerId, ...batchStatusFilter(status) };
+  if (storeId) query.storeId = storeId;
+
+  const and = [];
+  if (productId) and.push({ productId });
+  if (category) {
+    const ids = await Product.find({ owner: ownerId, category }).distinct("_id");
+    and.push({ productId: { $in: ids } });
+  }
+  const text = search?.trim();
+  if (text) {
+    const pattern = new RegExp(escapeRegex(text), "i");
+    const ids = await Product.find({ owner: ownerId, name: pattern }).distinct("_id");
+    and.push({ $or: [{ batchId: pattern }, { productId: { $in: ids } }] });
+  }
+  if (and.length) query.$and = and;
+  return query;
+};
+
 export const getBatches = async (ownerId, filters = {}, options = {}) => {
-  const query = { ...filters, owner: ownerId };
+  const query = await buildBatchQuery(ownerId, filters);
   const page = Math.max(1, Number.parseInt(options.page, 10) || 1);
   const limit = Math.min(
     500,
     Math.max(1, Number.parseInt(options.limit, 10) || 10),
   );
   const skip = (page - 1) * limit;
-  const sort = options.sort || { expirationDate: 1 };
+  const sort = { ...(options.sort || { expirationDate: 1 }), _id: 1 };
   const [batches, total] = await Promise.all([
     Batch.find(query)
-      .populate("productId", "sku name")
+      .populate("productId", "sku name category unit")
       .populate("storeId", "storeCode name")
       .sort(sort)
       .skip(skip)
@@ -185,5 +211,63 @@ export const getBatches = async (ownerId, filters = {}, options = {}) => {
   return {
     batches,
     pagination: { total, page, pages: Math.ceil(total / limit), limit },
+  };
+};
+
+// Every batch ID matching the filters, for "select all pages". Capped at the
+// bulk-delete limit so the result can be deleted in one go.
+export const MAX_BATCH_IDS = 20000;
+export const getBatchIds = async (ownerId, filters = {}) => {
+  const query = await buildBatchQuery(ownerId, filters);
+  const docs = await Batch.find(query).select("_id").limit(MAX_BATCH_IDS + 1).lean();
+  const truncated = docs.length > MAX_BATCH_IDS;
+  return {
+    ids: docs.slice(0, MAX_BATCH_IDS).map((d) => String(d._id)),
+    truncated,
+  };
+};
+
+// Batch counts per status, plus how much stock expired unsold (waste) and what
+// it cost the store.
+export const getInventorySummary = async (ownerId, { storeId } = {}) => {
+  const owner = new mongoose.Types.ObjectId(String(ownerId));
+  const base = { owner, ...(storeId && { storeId: new mongoose.Types.ObjectId(String(storeId)) }) };
+  const count = (status) => Batch.countDocuments({ ...base, ...batchStatusFilter(status) });
+
+  const [onShelf, expired, soldOut, all, wasteByProduct, stockByProduct] = await Promise.all([
+    count("onShelf"),
+    count("expired"),
+    count("soldOut"),
+    count("all"),
+    Batch.aggregate([
+      { $match: { ...base, ...batchStatusFilter("expired") } },
+      { $group: { _id: "$productId", qty: { $sum: "$quantityRemaining" } } },
+    ]),
+    Batch.aggregate([
+      { $match: { ...base, ...batchStatusFilter("onShelf") } },
+      { $group: { _id: "$productId", qty: { $sum: "$quantityRemaining" } } },
+    ]),
+  ]);
+
+  const productIds = [...wasteByProduct, ...stockByProduct].map((row) => row._id);
+  const products = await Product.find({ owner, _id: { $in: productIds } })
+    .select("costPrice sellingPrice")
+    .lean();
+  const priceOf = new Map(products.map((p) => [String(p._id), p]));
+  const value = (rows, field) =>
+    Math.round(rows.reduce((sum, row) => sum + row.qty * (priceOf.get(String(row._id))?.[field] || 0), 0));
+
+  return {
+    counts: { onShelf, expired, soldOut, all },
+    expiredStock: {
+      products: wasteByProduct.length,
+      costValue: value(wasteByProduct, "costPrice"),
+      sellingValue: value(wasteByProduct, "sellingPrice"),
+    },
+    onShelfStock: {
+      products: stockByProduct.length,
+      costValue: value(stockByProduct, "costPrice"),
+      sellingValue: value(stockByProduct, "sellingPrice"),
+    },
   };
 };

@@ -12,7 +12,9 @@ const productInventoryStatusSchema = new mongoose.Schema(
     currentStock: { type: Number, required: true },
     dailyAverageQuantity: { type: Number, required: true },
     predictedMonthlySales: { type: Number, required: true },
-    monthsOfSupplyRemaining: { type: Number, required: true }, // currentStock / predictedMonthlySales
+    monthsOfSupplyRemaining: { type: Number, required: true }, // daysOfSupply / 30
+    daysOfSupply: { type: Number, default: null }, // stock / forecast daily sales
+    targetCoverDays: { type: Number }, // days of stock worth holding for its shelf life
     status: {
       type: String,
       enum: ["OUT_OF_STOCK", "UNDERSTOCKED", "ADEQUATE", "OVERSTOCKED"],

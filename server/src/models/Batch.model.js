@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { isValidQuantity } from "../utils/quantity.js";
 
 const batchSchema = new mongoose.Schema(
   {
@@ -20,13 +21,13 @@ const batchSchema = new mongoose.Schema(
       type: Number,
       required: true,
       min: 0,
-      validate: Number.isSafeInteger,
+      validate: isValidQuantity,
     },
     initialQuantity: {
       type: Number,
       required: true,
       min: 0,
-      validate: Number.isSafeInteger,
+      validate: isValidQuantity,
     },
     expirationDate: { type: Date, required: true, index: true },
     receivedDate: { type: Date, required: true, index: true },
@@ -40,5 +41,21 @@ batchSchema.index({
   expirationDate: 1,
   quantityRemaining: 1,
 });
+
+// Sales imports look up "batches of these products that were on the shelf between
+// two dates": with received date and stock in the index, MongoDB can filter
+// without opening every future or used-up batch.
+batchSchema.index({
+  productId: 1,
+  storeId: 1,
+  expirationDate: 1,
+  receivedDate: 1,
+  quantityRemaining: 1,
+});
+
+// Inventory list and summary: one account's batches by status (stock + expiry),
+// optionally for one store.
+batchSchema.index({ owner: 1, storeId: 1, expirationDate: 1, quantityRemaining: 1 });
+batchSchema.index({ owner: 1, expirationDate: 1, quantityRemaining: 1 });
 
 export const Batch = mongoose.model("Batch", batchSchema);

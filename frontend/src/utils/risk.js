@@ -14,14 +14,6 @@ export const RISK_LABEL = {
   CRITICAL_EXPIRED: "Expired",
 };
 
-export const RISK_ACTION = {
-  LOW: "Monitor",
-  MODERATE: "Discount 15%",
-  HIGH: "Discount 30%",
-  CRITICAL: "Discount 50%",
-  CRITICAL_EXPIRED: "Remove / redistribute",
-};
-
 export const INVENTORY_STATUS_TONE = {
   OUT_OF_STOCK: "danger",
   UNDERSTOCKED: "warning",

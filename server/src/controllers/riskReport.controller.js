@@ -25,7 +25,8 @@ export const getLatestReport = async (req, res) => {
   const { storeId } = req.query;
   if (!validateStoreFilter(storeId, res)) return;
   const query = { owner: req.user.id };
-  if (storeId) query.storeId = storeId;
+  // "All stores" means the all-stores report, not the newest one for any store.
+  query.storeId = storeId || null;
   const latestReport = await DiscountRiskReport.findOne(query).sort({ createdAt: -1 });
   if (!latestReport) {
     return res.status(404).json({

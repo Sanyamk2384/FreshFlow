@@ -4,7 +4,7 @@
 
 export const CSV_FIELDS = {
   stores: ["store_code", "name", "location"],
-  products: ["sku", "name", "category", "cost_price", "selling_price", "unit", "shelf_life"],
+  products: ["sku", "name", "category", "cost_price", "selling_price", "unit", "shelf_life", "barcode"],
   inventory: [
     "batch_id",
     "sku",

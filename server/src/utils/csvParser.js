@@ -7,6 +7,10 @@ import { validateProductRow } from "../validations/productValidator.js";
 import { DATE_FIELDS, normalizeDate } from "./csvOptions.js";
 
 const BATCH_SIZE = 1000;
+// Sales rows are saved in bigger chunks: each chunk updates every batch it took
+// stock from once, so fewer, larger chunks mean far fewer stock updates for a
+// month of daily sales (one transaction stays well inside MongoDB's limits).
+const SALES_BATCH_SIZE = 5000;
 const MAX_REPORTED_SKIPPED_ROWS = 50;
 
 const stripBom = (header) => header.replace(/^﻿/, "").trim();
@@ -38,7 +42,7 @@ const normalizeRow = (row, dateFormat) => {
   return copy;
 };
 
-const parseCsv = async (fileBuffer, validator, onBatchParsed, mapData = (data) => data, options = {}) => {
+const parseCsv = async (fileBuffer, validator, onBatchParsed, mapData = (data) => data, options = {}, batchSize = BATCH_SIZE) => {
   const source = Readable.from(fileBuffer);
   const parser = source.pipe(buildCsvParser(options));
   source.on("error", (error) => parser.destroy(error));
@@ -62,7 +66,7 @@ const parseCsv = async (fileBuffer, validator, onBatchParsed, mapData = (data) =
       }
 
       batchRecords.push(mapData(validation.data));
-      if (batchRecords.length === BATCH_SIZE) {
+      if (batchRecords.length === batchSize) {
         await onBatchParsed(batchRecords);
         totalProcessed += batchRecords.length;
         batchRecords = [];
@@ -97,6 +101,7 @@ export const parseSalesCsv = (fileBuffer, batchId, onBatchParsed, options) =>
       batchId,
     }),
     options,
+    SALES_BATCH_SIZE,
   );
 
 export const parseInventoryCsv = (fileBuffer, onBatchParsed, options) =>

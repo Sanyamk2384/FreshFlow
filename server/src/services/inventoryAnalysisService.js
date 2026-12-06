@@ -1,55 +1,69 @@
 import mongoose from "mongoose";
 import { InventoryAnalysisReport } from "../models/inventoryAnalysisReport.js";
-import PredictionReport from "../models/PredictionReport.model.js";
 import { Batch } from "../models/Batch.model.js";
 import { Product } from "../models/Product.model.js";
+import { batchStatusFilter } from "../utils/batchStatus.js";
+import { latestForecast } from "./forecastLookup.js";
 
-function classifyInventoryStatus(currentStock, predictedMonthlySales) {
+// Stock is judged by how many days of forecast demand it covers, against the
+// product's shelf life: milk that lasts 2 days needs ~1 day of stock, rice can
+// hold weeks. More stock than can sell before it expires is overstock (future
+// waste); less than half a normal reorder cycle is understock.
+const MAX_COVER_DAYS = 45;
+
+export const targetCoverDays = (shelfLife) =>
+  Math.min(14, Math.max(1, Math.round((shelfLife || 30) * 0.4)));
+
+export function classifyInventoryStatus(currentStock, dailyDemand, shelfLife, unit = "pcs") {
+  const target = targetCoverDays(shelfLife);
+  const usefulDays = Math.min(shelfLife || MAX_COVER_DAYS, MAX_COVER_DAYS);
+  const round = (qty) => (unit === "kg" || unit === "g" ? Math.ceil(qty * 10) / 10 : Math.ceil(qty));
+  const reorder = Math.max(0, round(target * dailyDemand - currentStock));
+  const daysOfSupply = dailyDemand > 0 ? Number((currentStock / dailyDemand).toFixed(1)) : null;
+  const base = {
+    daysOfSupply,
+    targetCoverDays: target,
+    monthsOfSupplyRemaining: daysOfSupply === null ? 99 : Number((daysOfSupply / 30).toFixed(2)),
+  };
+
   if (currentStock <= 0) {
     return {
+      ...base,
       status: "OUT_OF_STOCK",
-      monthsOfSupplyRemaining: 0,
-      suggestedAction: "CRITICAL: Reorder immediately to avoid lost revenue.",
-      recommendedReorderQuantity: Math.ceil(predictedMonthlySales * 1.5),
+      suggestedAction: dailyDemand > 0
+        ? `Reorder now: about ${reorder} needed for the next ${target} day${target === 1 ? "" : "s"}.`
+        : "Out of stock, and no sales are forecast.",
+      recommendedReorderQuantity: reorder,
     };
   }
-  if (predictedMonthlySales <= 0) {
+  if (dailyDemand <= 0) {
     return {
+      ...base,
       status: "OVERSTOCKED",
-      monthsOfSupplyRemaining: 99,
-      suggestedAction:
-        "Zero forecasted demand. Consider stopping purchases and running clearance promotions.",
+      suggestedAction: "No sales forecast. Stop ordering and clear what is left.",
       recommendedReorderQuantity: 0,
     };
   }
-
-  const monthsOfSupplyRemaining = Number(
-    (currentStock / predictedMonthlySales).toFixed(2),
-  );
-  if (monthsOfSupplyRemaining < 0.75) {
+  if (daysOfSupply > usefulDays) {
     return {
+      ...base,
+      status: "OVERSTOCKED",
+      suggestedAction: `Stock covers ${daysOfSupply} days but keeps about ${usefulDays}. Pause orders; discount the oldest stock.`,
+      recommendedReorderQuantity: 0,
+    };
+  }
+  if (daysOfSupply < target * 0.5) {
+    return {
+      ...base,
       status: "UNDERSTOCKED",
-      monthsOfSupplyRemaining,
-      suggestedAction: "Stock levels low. Place purchase order to restock target inventory.",
-      recommendedReorderQuantity: Math.max(
-        0,
-        Math.ceil(predictedMonthlySales * 1.5) - currentStock,
-      ),
-    };
-  }
-  if (monthsOfSupplyRemaining <= 1.5) {
-    return {
-      status: "ADEQUATE",
-      monthsOfSupplyRemaining,
-      suggestedAction: "Stock level optimal. Maintain regular monitor schedule.",
-      recommendedReorderQuantity: 0,
+      suggestedAction: `Only ${daysOfSupply} days of stock. Reorder about ${reorder}.`,
+      recommendedReorderQuantity: reorder,
     };
   }
   return {
-    status: "OVERSTOCKED",
-    monthsOfSupplyRemaining,
-    suggestedAction:
-      "Excess stock detected. Pause reorders and schedule bundle deals or discounts.",
+    ...base,
+    status: "ADEQUATE",
+    suggestedAction: "Stock matches forecast demand.",
     recommendedReorderQuantity: 0,
   };
 }
@@ -57,27 +71,22 @@ function classifyInventoryStatus(currentStock, predictedMonthlySales) {
 // Scoped to one account: only its forecasts, batches and products are used.
 export async function generateInventoryAnalysisReport(ownerId, storeId = null) {
   const storeObjectId = storeId ? new mongoose.Types.ObjectId(storeId) : null;
-  const predictionQuery = { owner: ownerId };
-  if (storeObjectId) predictionQuery.storeId = storeObjectId;
-  const latestPrediction = await PredictionReport.findOne(predictionQuery).sort({
-    createdAt: -1,
-  });
-  if (!latestPrediction) {
-    throw Object.assign(
-      new Error("No prediction report found to compute monthly sales."),
-      { status: 404 },
-    );
-  }
+  const report = await latestForecast(ownerId, storeObjectId);
 
-  const velocityMap = new Map(
-    latestPrediction.productForecasts.map((item) => [
-      item.productId.toString(),
-      item.dailyAverageQuantity,
-    ]),
-  );
+  // Average forecast daily sales per product over the next 30 days, summed over
+  // the stores in scope.
+  const velocityMap = new Map();
+  for (const s of report.seriesForecasts) {
+    if (storeObjectId && String(s.storeId) !== String(storeObjectId)) continue;
+    const days = (s.daily || []).slice(0, 30);
+    const avg = days.length ? days.reduce((a, b) => a + b, 0) / days.length : 0;
+    const id = String(s.productId);
+    velocityMap.set(id, (velocityMap.get(id) || 0) + avg);
+  }
   const matchStage = {
     owner: new mongoose.Types.ObjectId(String(ownerId)),
-    quantityRemaining: { $gt: 0 },
+    // Only sellable stock: expired leftovers are waste, not supply.
+    ...batchStatusFilter("onShelf"),
   };
   if (storeObjectId) matchStage.storeId = storeObjectId;
   const stockAggregations = await Batch.aggregate([
@@ -90,7 +99,7 @@ export async function generateInventoryAnalysisReport(ownerId, storeId = null) {
   const productIds = [
     ...new Set([...velocityMap.keys(), ...stockMap.keys()]),
   ];
-  const products = await Product.find({ owner: ownerId, _id: { $in: productIds } }).select("sku name");
+  const products = await Product.find({ owner: ownerId, _id: { $in: productIds } }).select("sku name shelfLife unit");
   const productMap = new Map(products.map((product) => [product._id.toString(), product]));
   const productStatuses = [];
   const counts = {
@@ -103,10 +112,12 @@ export async function generateInventoryAnalysisReport(ownerId, storeId = null) {
   for (const productId of productIds) {
     const product = productMap.get(productId);
     if (!product) continue;
-    const dailyAverageQuantity = velocityMap.get(productId) || 0;
+    const dailyAverageQuantity = Number((velocityMap.get(productId) || 0).toFixed(3));
     const currentStock = stockMap.get(productId) || 0;
+    // No stock and no forecast sales: not carried right now (e.g. out of season).
+    if (currentStock <= 0 && dailyAverageQuantity <= 0) continue;
     const predictedMonthlySales = Number((dailyAverageQuantity * 30).toFixed(2));
-    const status = classifyInventoryStatus(currentStock, predictedMonthlySales);
+    const status = classifyInventoryStatus(currentStock, dailyAverageQuantity, product.shelfLife, product.unit);
     counts[status.status] += 1;
     productStatuses.push({
       productId: product._id,

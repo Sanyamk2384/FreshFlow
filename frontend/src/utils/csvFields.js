@@ -9,13 +9,14 @@ export const CSV_FIELDS = {
     { key: "location", label: "Location", required: true, aliases: ["city", "address", "area", "region", "town"] },
   ],
   products: [
-    { key: "sku", label: "Product SKU", required: true, aliases: ["item code", "product code", "product id", "item id", "code", "barcode", "article", "article no"] },
+    { key: "sku", label: "Product SKU", required: true, aliases: ["item code", "product code", "product id", "item id", "code", "article", "article no"] },
     { key: "name", label: "Product name", required: true, aliases: ["product name", "item name", "item", "product", "description"] },
     { key: "category", label: "Category", required: true, aliases: ["group", "department", "dept", "product type", "type"] },
     { key: "cost_price", label: "Cost price", required: true, aliases: ["cost", "purchase price", "buy price", "cp", "unit cost"] },
     { key: "selling_price", label: "Selling price", required: true, aliases: ["price", "sale price", "mrp", "retail price", "sp", "unit price"] },
     { key: "unit", label: "Unit (pcs/kg/g/pack)", required: true, aliases: ["uom", "measure", "unit of measure"] },
     { key: "shelf_life", label: "Shelf life (days)", required: true, aliases: ["shelf life days", "expiry days", "life days", "life"] },
+    { key: "barcode", label: "Barcode", required: false, aliases: ["ean", "ean13", "upc", "gtin", "bar code"] },
   ],
   inventory: [
     { key: "batch_id", label: "Batch ID", required: true, aliases: ["batch", "batch no", "batch number", "lot", "lot no", "lot number"] },
