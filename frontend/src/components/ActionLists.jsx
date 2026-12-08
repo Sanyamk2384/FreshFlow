@@ -8,12 +8,14 @@ import { formatCurrency, formatNumber } from "../utils/format.js";
 // Lists that get a card at the top, in this order. "pause" (skip the next order)
 // only appears as a table.
 export const CARD_LISTS = [
-  ["restock", "To restock", "products to order"],
-  ["discount", "Discount or sell first", "batches"],
-  ["donate", "Donate or move", "items"],
+  ["restock", "Restock", "to order"],
+  ["discount", "Sell first", "batches"],
+  ["donate", "Donate / move", "items"],
   ["remove", "Remove", "expired items"],
   ["promotions", "Promotions", "to try or stop"],
 ];
+
+const lakh = (v) => (v >= 1e5 ? `₹${(v / 1e5).toFixed(1)}L` : formatCurrency(v));
 
 export const countOf = (report, key) =>
   (report?.stores || []).reduce(
@@ -21,15 +23,17 @@ export const countOf = (report, key) =>
     0,
   );
 
+// Every card has the same three lines (label, number, note), each kept to one
+// line, so the numbers line up across the row.
 function CountCard({ label, value, hint, to, active, onClick }) {
   const body = (
     <>
-      <p className="text-xs font-medium uppercase tracking-wide text-muted">{label}</p>
-      <p className="mt-2 font-display text-3xl text-ink">{value}</p>
-      {hint && <p className="mt-1 text-xs text-muted-soft">{hint}</p>}
+      <p className="truncate text-xs font-medium uppercase tracking-wide text-muted" title={label}>{label}</p>
+      <p className="mt-2 font-display text-3xl leading-none text-ink">{value}</p>
+      <p className="mt-2 truncate text-xs text-muted-soft" title={hint}>{hint || " "}</p>
     </>
   );
-  const cls = `block rounded-lg border bg-canvas p-5 text-left transition-colors ${
+  const cls = `flex h-full flex-col justify-start rounded-lg border bg-canvas p-5 text-left transition-colors ${
     active ? "border-ink" : "border-hairline hover:border-ink/40"
   }`;
   if (to) return <Link to={to} className={cls}>{body}</Link>;
@@ -40,12 +44,12 @@ function CountCard({ label, value, hint, to, active, onClick }) {
 // stock: { products, sellingValue } from the inventory summary (optional).
 export function ActionCards({ report, stock, active, onSelect, linkTo }) {
   return (
-    <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+    <div className={`grid grid-cols-2 gap-4 md:grid-cols-3 ${stock ? "xl:grid-cols-6" : "xl:grid-cols-5"}`}>
       {stock && (
         <CountCard
-          label="Products in stock"
+          label="In stock"
           value={formatNumber(stock.products)}
-          hint={`${formatCurrency(stock.sellingValue)} at selling price`}
+          hint={`products, ${lakh(stock.sellingValue)}`}
           to="/inventory"
         />
       )}

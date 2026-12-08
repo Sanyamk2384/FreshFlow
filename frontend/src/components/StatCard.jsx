@@ -7,10 +7,10 @@ export default function StatCard({ label, value, hint, tone = "neutral" }) {
   }[tone];
 
   return (
-    <div className="rounded-lg border border-hairline bg-canvas p-5">
-      <p className="text-xs font-medium uppercase tracking-wide text-muted">{label}</p>
-      <p className={`mt-2 font-display text-3xl ${toneClass}`}>{value}</p>
-      {hint && <p className="mt-1 text-xs text-muted-soft">{hint}</p>}
+    <div className="flex h-full flex-col rounded-lg border border-hairline bg-canvas p-5">
+      <p className="truncate text-xs font-medium uppercase tracking-wide text-muted" title={label}>{label}</p>
+      <p className={`mt-2 font-display text-3xl leading-none ${toneClass}`}>{value}</p>
+      <p className="mt-2 truncate text-xs text-muted-soft" title={hint}>{hint || " "}</p>
     </div>
   );
 }

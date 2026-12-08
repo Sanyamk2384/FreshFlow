@@ -4,7 +4,7 @@ import { Product } from "../models/Product.model.js";
 import { Store } from "../models/Store.model.js";
 import { validateInventoryRow } from "../validations/inventoryValidator.js";
 import { parseQuantity } from "../utils/quantity.js";
-import { batchStatusFilter } from "../utils/batchStatus.js";
+import { batchStatusFilter, startOfToday } from "../utils/batchStatus.js";
 
 const invalidRequest = (message) =>
   Object.assign(new Error(message), { status: 400 });
@@ -234,7 +234,10 @@ export const getInventorySummary = async (ownerId, { storeId } = {}) => {
   const base = { owner, ...(storeId && { storeId: new mongoose.Types.ObjectId(String(storeId)) }) };
   const count = (status) => Batch.countDocuments({ ...base, ...batchStatusFilter(status) });
 
-  const [onShelf, expired, soldOut, all, wasteByProduct, stockByProduct] = await Promise.all([
+  // Batches whose expiry date fell in the last 30 days: how much of them sold in time.
+  const today = startOfToday();
+  const monthAgo = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000);
+  const [onShelf, expired, soldOut, all, wasteByProduct, stockByProduct, recentlyDue] = await Promise.all([
     count("onShelf"),
     count("expired"),
     count("soldOut"),
@@ -247,7 +250,12 @@ export const getInventorySummary = async (ownerId, { storeId } = {}) => {
       { $match: { ...base, ...batchStatusFilter("onShelf") } },
       { $group: { _id: "$productId", qty: { $sum: "$quantityRemaining" } } },
     ]),
+    Batch.aggregate([
+      { $match: { ...base, expirationDate: { $gt: monthAgo, $lte: today } } },
+      { $group: { _id: null, received: { $sum: "$initialQuantity" }, left: { $sum: "$quantityRemaining" }, batches: { $sum: 1 } } },
+    ]),
   ]);
+  const due = recentlyDue[0];
 
   const productIds = [...wasteByProduct, ...stockByProduct].map((row) => row._id);
   const products = await Product.find({ owner, _id: { $in: productIds } })
@@ -264,6 +272,10 @@ export const getInventorySummary = async (ownerId, { storeId } = {}) => {
       costValue: value(wasteByProduct, "costPrice"),
       sellingValue: value(wasteByProduct, "sellingPrice"),
     },
+    // share of stock sold before its expiry date (batches due in the last 30 days)
+    soldInTime: due?.received
+      ? { share: Math.max(0, 1 - due.left / due.received), batches: due.batches, days: 30 }
+      : null,
     onShelfStock: {
       products: stockByProduct.length,
       costValue: value(stockByProduct, "costPrice"),

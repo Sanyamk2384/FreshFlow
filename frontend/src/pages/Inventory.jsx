@@ -162,7 +162,7 @@ function EditBatchForm({ batch, onSubmit, onCancel, submitting, serverError }) {
 
 const STATUS_TABS = [
   { value: "onShelf", label: "On shelf", hint: "Stock you can still sell" },
-  { value: "expired", label: "Expired (waste)", hint: "Left over after the expiry date" },
+  { value: "expired", label: "Expired", hint: "Left over after the expiry date" },
   { value: "soldOut", label: "Sold out", hint: "Nothing left" },
   { value: "all", label: "All", hint: "Every batch" },
 ];
@@ -340,21 +340,20 @@ export default function Inventory() {
       {summary && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <StatCard
-            label="Stock on shelf"
+            label="On the shelf"
             value={formatCurrency(summary.onShelfStock.sellingValue)}
-            hint={`${formatNumber(summary.counts.onShelf)} batches, ${formatNumber(summary.onShelfStock.products)} products (selling price)`}
+            hint={`${formatNumber(summary.onShelfStock.products)} products, ${formatNumber(summary.counts.onShelf)} batches`}
           />
           <StatCard
-            label="Expired unsold (waste)"
-            value={formatCurrency(summary.expiredStock.costValue)}
-            hint={`${formatNumber(summary.counts.expired)} batches, at cost price`}
-            tone="danger"
+            label="Sold before expiry"
+            value={summary.soldInTime ? `${(summary.soldInTime.share * 100).toFixed(1)}%` : "-"}
+            hint="of stock due in the last 30 days"
+            tone="success"
           />
           <StatCard
             label="Batches sold out"
             value={formatNumber(summary.counts.soldOut)}
             hint={`of ${formatNumber(summary.counts.all)} batches recorded`}
-            tone="success"
           />
         </div>
       )}
