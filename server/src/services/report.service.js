@@ -2,7 +2,7 @@ import mongoose from "mongoose";
 import env from "../config/env.js";
 import { DailyReport } from "../models/DailyReport.model.js";
 import { Suggestion, USER_STATUSES } from "../models/Suggestion.model.js";
-import { restoreWrittenOff, writeOffBatches } from "./inventory.service.js";
+import { restoreWrittenOff, writeOffBatches, writeOffOrderOnly } from "./inventory.service.js";
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 const objectId = (value, label) => {
@@ -35,11 +35,15 @@ export const generateDailyReport = (ownerId, storeId = null) => {
   if (storeId) body.store_id = String(objectId(storeId, "store ID"));
   const key = `${body.owner_id}:${body.store_id || "all"}`;
   if (!inFlight.has(key)) {
-    const run = callAi("/reports/daily", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    })
+    // expired very-fresh leftovers are thrown out without a to-do
+    const run = writeOffOrderOnly(ownerId)
+      .then(() =>
+        callAi("/reports/daily", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      )
       .then((response) => response.json())
       .finally(() => inFlight.delete(key));
     inFlight.set(key, run);

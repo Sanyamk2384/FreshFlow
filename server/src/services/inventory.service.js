@@ -5,6 +5,7 @@ import { Store } from "../models/Store.model.js";
 import { validateInventoryRow } from "../validations/inventoryValidator.js";
 import { parseQuantity } from "../utils/quantity.js";
 import {
+  ORDER_ONLY_SHELF_LIFE,
   WARNING_DAYS,
   WRITE_OFF_AFTER_DAYS,
   addDays,
@@ -179,7 +180,7 @@ export const expiringSoonFilter = async (ownerId, today = startOfToday()) => {
   return {
     quantityRemaining: { $gt: 0 },
     $or: groups
-      .filter((g) => g.ids.length)
+      .filter((g) => g.ids.length && g.days > 0)
       .map((g) => ({ productId: { $in: g.ids }, expirationDate: { $gt: today, $lte: addDays(today, g.days) } })),
   };
 };
@@ -264,6 +265,7 @@ export const getInventorySummary = async (ownerId, { storeId } = {}) => {
   // Batches whose expiry date fell in the last 30 days: how much of them sold in time.
   const today = startOfToday();
   const monthAgo = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000);
+  await writeOffOrderOnly(owner, today);
   const soonFilter = await expiringSoonFilter(owner, today);
   const [onShelf, expired, soldOut, writtenOff, all, wasteByProduct, stockByProduct, recentlyDue, soonByProduct, oldExpired] = await Promise.all([
     count("onShelf"),
@@ -354,12 +356,31 @@ const writeOffUpdate = (now) => [
   },
 ];
 
-// Every batch that expired more than WRITE_OFF_AFTER_DAYS ago and still has stock.
-export const writeOffOldExpired = async (ownerId, { storeId } = {}) => {
-  const owner = new mongoose.Types.ObjectId(String(ownerId));
-  const filter = { owner, ...writeOffFilter(), ...(storeId && { storeId: new mongoose.Types.ObjectId(String(storeId)) }) };
+const asId = (id) => new mongoose.Types.ObjectId(String(id));
+
+// Every batch that expired on or before `cutoff` and still has stock.
+export const writeOffExpiredBefore = async (ownerId, cutoff, { storeId, productIds } = {}) => {
+  const filter = {
+    owner: asId(ownerId),
+    quantityRemaining: { $gt: 0 },
+    expirationDate: { $lte: cutoff },
+    ...(storeId && { storeId: asId(storeId) }),
+    ...(productIds && { productId: { $in: productIds } }),
+  };
   const result = await Batch.updateMany(filter, writeOffUpdate(new Date()), { updatePipeline: true });
   return { batches: result.modifiedCount };
+};
+
+// Every batch that expired more than WRITE_OFF_AFTER_DAYS ago and still has stock.
+export const writeOffOldExpired = (ownerId, { storeId } = {}) =>
+  writeOffExpiredBefore(ownerId, addDays(startOfToday(), -WRITE_OFF_AFTER_DAYS), { storeId });
+
+// Fresh food that lasts a week or less is thrown out at the end of its life without
+// a to-do: write its expired leftovers off (they still count as waste).
+export const writeOffOrderOnly = async (ownerId, today = startOfToday()) => {
+  const productIds = await Product.find({ owner: asId(ownerId), shelfLife: { $lte: ORDER_ONLY_SHELF_LIFE } }).distinct("_id");
+  if (!productIds.length) return { batches: 0 };
+  return writeOffExpiredBefore(ownerId, today, { productIds });
 };
 
 // The expired batches of one "remove" suggestion. Returns what was written off,

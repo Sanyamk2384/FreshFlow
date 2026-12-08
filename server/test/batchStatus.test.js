@@ -47,9 +47,9 @@ test("risk report keeps only recently expired batches", () => {
 });
 
 test("expiring-soon warning depends on shelf life", () => {
-  assert.equal(warningDays(1), 1); // milk
-  assert.equal(warningDays(3), 1);
-  assert.equal(warningDays(7), 3); // paneer
+  assert.equal(warningDays(2), 0); // milk: only re-ordered, never "expiring soon"
+  assert.equal(warningDays(7), 0); // curd
+  assert.equal(warningDays(18), 3); // eggs
   assert.equal(warningDays(180), 14);
   assert.equal(warningDays(730), 30); // shampoo
 });

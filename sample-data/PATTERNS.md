@@ -80,7 +80,7 @@ for ever.
 
 ## How every owner orders
 
-All five owners re-order the same basic way, with their own sizes and timing
+All seven owners re-order the same basic way, with their own sizes and timing
 (below): on an order day, the average of the last two weeks' sales times the days
 until the next order plus a small buffer, minus what is on the shelf.
 
@@ -90,10 +90,18 @@ until the next order plus a small buffer, minus what is on the shelf.
 - Out of season (mangoes in winter) they stop ordering. When the season comes back
   they start from a guess, not from the empty weeks.
 - When the supplier misses a delivery, they order again the next day.
+- **Expired stock is taken off the shelf** a few days after it expires (1 day for
+  the careful owners, 3 for the kirana, 5 for the bulk buyer). The loader records
+  that as a write-off: it leaves the shelf lists but still counts as waste.
+- **Fresh food that lasts a week or less** (milk, bread, curd, vegetables, meat) is
+  thrown out the day it expires. The app only suggests how much of it to order.
 
 ---
 
-## The five owners
+## The seven owners
+
+Five are in metro cities (Delhi NCR, Mumbai, Bengaluru, Kochi). Two are small-town
+stores: a tier-3 kirana and a tier-2 supermarket that follows FreshFlow.
 
 ### 1. `mega-mart`: well-run 3-store chain (Riya Malhotra)
 
@@ -206,6 +214,55 @@ vegetables, eggs and meat), 8 months.
 orders for fast fresh items, because stockouts cost more lost profit than the
 little waste extra stock would cause. Waste is lowest of the five (about 0.5% of
 sales), stockouts highest.
+
+### 6. `town-kirana`: family kirana in a small town (Ramesh Agarwal), tier 3
+
+**Data:** 1 store (Station Road, Sitapur, UP), 75 products, a year. A small shop:
+about a third of a city supermarket's footfall.
+
+**Habits:**
+- Mostly staples, personal care and OTC; only a few fresh items (milk, bread, eggs,
+  curd). No croissants, cheese, prawns or frozen kebabs: its customers don't buy them.
+- The distributor's salesman comes **once a week**, so everything that isn't fresh
+  is ordered weekly, a little generously (10-50% extra).
+- **No markdowns**: prices stay as printed.
+- The supplier misses about 7% of deliveries (more than in a city).
+- Expired stock is cleared about 3 days after it expires.
+
+**Small-town demand:**
+- **Weekly haat on Wednesday**: about 35% more shoppers than a normal day.
+- **Harvest months** (April-May after the rabi crop, October-November after kharif):
+  farm income comes in and sales run about 15% higher.
+
+**What the report should show:** weekly orders sized for a week of a small shop
+(a few packs, not cartons), a bigger order before Wednesday, and few batch to-dos,
+because a kirana carries little fresh food. Waste about 2% of what comes in.
+
+### 7. `smart-bazaar`: two-store supermarket that follows FreshFlow (Kavita Joshi), tier 2
+
+**Data:** 2 stores in Indore, MP (Vijay Nagar, and the smaller one in Rau on the
+edge of town), 130 products (30% fresh), 10 months.
+
+**Habits:**
+- **Before FreshFlow** (the first 5½ months) the owner over-ordered by 15-60%, like
+  many shops that fear empty shelves. Waste was about 7% of what came in.
+- **From 26 Jul 2026 she orders what FreshFlow suggests**: the forecast for the
+  days until the next delivery plus a buffer for a busy day (small for fresh food,
+  bigger for long-life items), minus the stock that will still be good. The
+  "forecast" here is the true demand with a forecast's usual error (about 10%).
+- She clears expired stock the day after it expires.
+
+**What following changed (generator output):**
+
+| | Waste (of units received) | Product-days sold out |
+|---|---|---|
+| Before FreshFlow | 7.3% | 1.5% |
+| Following FreshFlow | 3.7% | 1.9% |
+
+**What the report should show:** a calm report: nothing to take off the shelf,
+almost nothing to discount, the day's orders, a few donations and price ideas. The
+inventory shows almost no expired stock and about 96% sold before expiry. This is
+what the other owners' data would look like after a few months of following.
 
 ---
 

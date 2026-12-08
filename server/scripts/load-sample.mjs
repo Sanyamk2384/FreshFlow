@@ -26,7 +26,7 @@ import { runTrackedUpload } from "../src/services/upload.service.js";
 import { parseInventoryCsv, parseProductData, parseSalesCsv, parseStoreData } from "../src/utils/csvParser.js";
 import { saveStoreBatch } from "../src/services/store.service.js";
 import { saveProductBatch } from "../src/services/product.service.js";
-import { saveInventoryBatch } from "../src/services/inventory.service.js";
+import { saveInventoryBatch, writeOffExpiredBefore, writeOffOrderOnly } from "../src/services/inventory.service.js";
 import { saveSalesBatch } from "../src/services/salesService.js";
 import { PERSONAS } from "../../sample-data/personas.mjs";
 
@@ -100,6 +100,17 @@ const loadPersona = async (persona) => {
   }
   for (const file of csvFiles(path.join(folder, "sales"))) {
     await importFile(actor, "sales", file, (buffer, onBatch, options) => parseSalesCsv(buffer, `load-${Date.now()}`, onBatch, options), saveSalesBatch);
+  }
+
+  // The owner has been taking expired stock off the shelf (clearExpiredDays after it
+  // expired), and very fresh leftovers are thrown out the day they expire. Written-off
+  // stock still counts as waste.
+  const latest = await Batch.findOne({ owner: user._id }).sort({ receivedDate: -1 }).select("receivedDate").lean();
+  if (latest) {
+    const today = latest.receivedDate; // the data's "today"
+    const cleared = await writeOffExpiredBefore(user._id, new Date(today.getTime() - (persona.clearExpiredDays ?? 1) * 86_400_000));
+    const fresh = await writeOffOrderOnly(user._id, today);
+    console.log(`    expired stock taken off the shelf: ${cleared.batches + fresh.batches} batches`);
   }
 };
 

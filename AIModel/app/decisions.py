@@ -39,7 +39,13 @@ DISCOUNTS = [5, 10, 15, 20, 25, 30, 40, 50]
 PRICE_LEVELS = [0, 5, 10, 15, 20]
 MIN_MARGIN = 0.10            # everyday prices stay at least 10% above cost
 GOODWILL = 0.15              # a stockout also costs some of the customer's goodwill (share of price)
-DROPPED_DAYS = 28            # no sales this long and nothing on the shelf: the shop stopped selling it
+DROPPED_DAYS = 28
+# Fresh food that lasts a week or less (milk, bread, curd, vegetables, meat) sells
+# within its day or two: only suggest how much to order. No discount, donation,
+# move, price or "take off the shelf" to-dos; leftovers are thrown out at expiry
+# (the server writes them off) and the order quantity is what keeps them small.
+# Same value as server/src/utils/batchStatus.js ORDER_ONLY_SHELF_LIFE.
+ORDER_ONLY_DAYS = 7            # no sales this long and nothing on the shelf: the shop stopped selling it
 MIN_SERVICE = 0.75          # lowest chance of not running out an order aims for
 HOLDING_PER_MONTH = 0.015    # cost of keeping a unit on the shelf a month (share of cost)
 DISPOSAL = 0.05              # cost of throwing a unit away (share of cost)
@@ -227,8 +233,11 @@ class Engine:
                             stock / mean_daily if mean_daily > 1e-3 else None)
         self.states[key] = state
 
+        order_only = product["shelfLife"] <= ORDER_ONLY_DAYS
         recent = [b for b in expired if -(b["expiry"] - ctx.today).days <= RECENT_EXPIRED_DAYS]
-        if recent:
+        if recent and order_only:
+            state.expired_value += sum(b["remaining"] for b in recent) * product["cost"]
+        elif recent:
             qty = sum(b["remaining"] for b in recent)
             value = qty * product["cost"]
             state.expired_value += value
@@ -264,11 +273,11 @@ class Engine:
 
         alpha, sigma = float(ctx.alpha[i]), float(ctx.sigma[i])
         weighed = unit in ("kg", "g")
-        if live:
+        if live and not order_only:
             self.batch_risk(state, live, daily, alpha, sigma, weighed)
         if mean_daily > 0.02:
             self.order(state, live, daily, alpha, sigma, weighed)
-            if level == "enough" and ctx.with_prices:
+            if level == "enough" and ctx.with_prices and not order_only:
                 self.price(state, daily)
 
     def base(self, state: SeriesState, kind: str, value: float, title: str, reason: str, conf: str,

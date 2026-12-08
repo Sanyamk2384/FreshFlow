@@ -217,3 +217,14 @@ New / Changed / Repeat tags are no longer shown.
 - Marking a "remove" suggestion Done writes off its batches; un-marking puts them back.
 - The inventory summary adds `counts.expiringSoon`, `counts.writtenOff`, `expiringSoon` (products,
   selling value) and `expiredBeforeWriteOff`.
+
+## Very fresh food is order-only; tier-2/3 sample accounts
+
+- `ORDER_ONLY_SHELF_LIFE` / `ORDER_ONLY_DAYS` = 7 (server `utils/batchStatus.js`, AI `decisions.py`). Products
+  that last a week or less only get order (and pause) suggestions: no discount, rotate, donate, move, price or
+  remove. They are never "expiring soon"; their expired leftovers are written off automatically
+  (`writeOffOrderOnly`, run before each daily report and with the inventory summary) and still count as waste.
+- `writeOffExpiredBefore(owner, cutoff, { storeId, productIds })` is the shared write-off helper.
+- Sample data: personas `town-kirana` (tier 3, Sitapur) and `smart-bazaar` (tier 2, Indore, follows FreshFlow
+  from 26 Jul 2026). Personas have `tier`, `clearExpiredDays` (the loader writes off expired stock that many days
+  after expiry) and `town` (haat day, harvest months). `pick.exclude` drops products a small-town shop won't stock.

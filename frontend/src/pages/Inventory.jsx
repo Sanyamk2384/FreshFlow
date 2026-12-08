@@ -162,7 +162,7 @@ function EditBatchForm({ batch, onSubmit, onCancel, submitting, serverError }) {
 }
 
 const STATUS_TABS = [
-  { value: "expiringSoon", label: "Expiring soon", hint: "Sell these first: 1 day ahead for fresh items, up to a month for long-life ones" },
+  { value: "expiringSoon", label: "Expiring soon", hint: "Sell these first. Fresh items lasting a week or less are only re-ordered, never listed here" },
   { value: "onShelf", label: "On shelf", hint: "Stock you can still sell" },
   { value: "expired", label: "Expired", hint: "Still on the shelf after the expiry date: take these off" },
   { value: "soldOut", label: "Sold out", hint: "Nothing left" },

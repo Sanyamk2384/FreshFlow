@@ -67,10 +67,19 @@ def test_empty_shelf_of_milk_gets_an_order_near_a_days_sales():
 
 
 def test_expired_stock_is_taken_off_the_shelf():
-    products = {"MILK": product("Toned Milk 500ml", "Dairy", 24, 28, 2)}
-    out = run(products, {"MILK": 30}, [batch("MILK", "B-OLD", 12, 4, -2)])
+    products = {"CHEE": product("Cheese Slices 200g", "Dairy", 110, 140, 90)}
+    out = run(products, {"CHEE": 3}, [batch("CHEE", "B-OLD", 12, 95, -2)])
     removals = of_type(out, "remove_expired")
     assert len(removals) == 1 and removals[0]["details"]["quantity"] == 12
+
+
+def test_very_fresh_food_only_gets_an_order():
+    # milk (2-day life): leftovers are thrown out at expiry, the order is what matters
+    products = {"MILK": product("Toned Milk 500ml", "Dairy", 24, 28, 2)}
+    out = run(products, {"MILK": 30}, [batch("MILK", "B-OLD", 12, 4, -2), batch("MILK", "B-NEW", 60, 1, 1)])
+    kinds = {s["type"] for s in out["suggestions"]}
+    assert kinds <= {"order", "pause_order", "data_step"}, kinds
+    assert of_type(out, "order")
 
 
 def test_shampoo_overstock_gets_an_early_small_discount_not_a_last_day_one():

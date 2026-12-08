@@ -9,11 +9,16 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const BATCH_STATUSES = ["expiringSoon", "onShelf", "expired", "soldOut", "writtenOff", "all"];
 
-// How many selling days ahead a batch counts as "expiring soon", by shelf life:
-// a day's warning is enough for milk, a shampoo needs a month to be discounted.
-// Same groups as the AI service (AIModel/app/decisions.py GROUPS).
+// Fresh food that lasts a week or less (milk, bread, curd, vegetables, meat) sells
+// within its day or two: the app only suggests how much to order. It is never
+// listed as expiring soon, and what is left at expiry is written off by itself
+// (still counted as waste). Same value as AIModel/app/decisions.py ORDER_ONLY_DAYS.
+export const ORDER_ONLY_SHELF_LIFE = 7;
+
+// How many days ahead a batch counts as "expiring soon", by shelf life: 3 days for
+// eggs or cream, a month for shampoo (it needs a long run of discount to clear).
 export const WARNING_DAYS = [
-  { maxShelfLife: 3, days: 1 },
+  { maxShelfLife: ORDER_ONLY_SHELF_LIFE, days: 0 },
   { maxShelfLife: 30, days: 3 },
   { maxShelfLife: 365, days: 14 },
   { maxShelfLife: Infinity, days: 30 },

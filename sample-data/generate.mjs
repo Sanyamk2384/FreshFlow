@@ -225,8 +225,10 @@ if (new Set(ALL_PRODUCTS.map((p) => p.sku)).size !== ALL_PRODUCTS.length) throw 
 
 const pickProducts = (pick) => {
   if (pick.all) return ALL_PRODUCTS;
-  const fresh = shuffle(ALL_PRODUCTS.filter((p) => p.department === "Fresh"));
-  const other = shuffle(ALL_PRODUCTS.filter((p) => p.department !== "Fresh"));
+  // A small-town shop doesn't stock what its customers don't buy (croissants, prawns...).
+  const pool = pick.exclude ? ALL_PRODUCTS.filter((p) => !pick.exclude.test(p.name)) : ALL_PRODUCTS;
+  const fresh = shuffle(pool.filter((p) => p.department === "Fresh"));
+  const other = shuffle(pool.filter((p) => p.department !== "Fresh"));
   const nFresh = Math.round(pick.count * pick.freshShare);
   const chosen = [...fresh.slice(0, nFresh), ...other.slice(0, pick.count - nFresh)];
   return chosen.sort((a, b) => a.sku.localeCompare(b.sku));
@@ -237,6 +239,9 @@ const generatePersona = (persona, personaIndex) => {
   reseed(SEED * 7919 + hash(persona.id) + personaIndex);
   const START = END - persona.days * DAY;
   const { habits, events } = persona;
+  const town = persona.town || {};
+  // From this day the owner orders what FreshFlow suggests (see "follows" in personas.mjs).
+  const followFrom = habits.follows ? START + Math.floor(habits.follows.fromShare * persona.days) * DAY : Infinity;
   const dayIndex = (t) => Math.round((t - START) / DAY);
 
   // Hot/cold spells shared by the owner's stores: a slow random walk around the season.
@@ -328,6 +333,8 @@ const generatePersona = (persona, personaIndex) => {
     if (key === "wasted") s.wastedValue += value;
   };
   const counters = { stockouts: 0, missedDeliveries: 0, riskLots: 0, discountDays: 0 };
+  const split = { before: { received: 0, wasted: 0, stockouts: 0, days: 0 }, after: { received: 0, wasted: 0, stockouts: 0, days: 0 } };
+  const half = (t) => (t >= followFrom ? split.after : split.before);
   const markdown = MARKDOWN[habits.markdown];
   const days = persona.days + 1;
 
@@ -369,7 +376,9 @@ const generatePersona = (persona, personaIndex) => {
           (SALARY_DAY_CATEGORIES.has(p.category) && new Date(t).getUTCDate() <= 7 ? 1.18 : 1) *
           festivalEffect(t, p.tags) *
           weatherEffect(p.season, t) *
-          (1 + 0.06 * ((t - START) / (365 * DAY))); // slow growth
+          (1 + 0.06 * ((t - START) / (365 * DAY))) * // slow growth
+          (town.marketDay !== undefined && new Date(t).getUTCDay() === town.marketDay ? town.marketBoost : 1) *
+          (town.harvest?.months.includes(new Date(t).getUTCMonth()) ? town.harvest.boost : 1);
         if (events.rampUp) mean *= events.rampUp + (1 - events.rampUp) * Math.min(1, (t - START) / (persona.days * DAY));
         if (event?.kind === "dead" && t >= event.at) mean *= event.to;
         return mean;
@@ -393,6 +402,21 @@ const generatePersona = (persona, personaIndex) => {
           const plan = recentAvg ?? guess;
           const stock = onShelf().reduce((sum, b) => sum + b.remaining, 0);
           let qty = plan * (R + safety) * overOrder - stock;
+          if (t >= followFrom) {
+            // Following FreshFlow: order the forecast for the days until the next
+            // delivery plus a buffer for a busy day, minus the stock that will still be
+            // good by then. The forecast is the true demand with a forecast's error.
+            let m = 0;
+            let v = 0;
+            for (let k = 0; k < R; k += 1) {
+              const mu = baseDemand(t + k * DAY) * (seasonFactor(p.season, t + k * DAY) > 0 ? 1 : 0.3);
+              m += mu;
+              v += mu + (mu * mu) / COUNT_SHAPE;
+            }
+            const z = p.shelfLife <= 7 ? 0.9 : p.shelfLife <= 30 ? 1.6 : 2.6;
+            const usable = onShelf().filter((b) => b.expiry > t + R * DAY).reduce((sum, b) => sum + b.remaining, 0);
+            qty = m * Math.exp(0.1 * normal()) + z * Math.sqrt(v) - usable;
+          }
           // Weighed items come in whole kilos; everything else in whole pieces.
           qty = p.unit === "kg" ? Math.max(1, Math.round(qty)) : Math.ceil(qty);
           if (qty > 0) {
@@ -407,7 +431,7 @@ const generatePersona = (persona, personaIndex) => {
             }
           }
         }
-        if (riskLotDay === t && inSeason && ordering(t)) {
+        if (riskLotDay === t && t < followFrom && inSeason && ordering(t)) {
           const life = Math.round(uniform(10, 24));
           const qty = Math.ceil(base * seasonFactor(p.season, t) * life * uniform(2.2, 3.2)) || 0;
           if (qty > 0) {
@@ -447,7 +471,11 @@ const generatePersona = (persona, personaIndex) => {
           const demand = drawDemand(mean, p.unit);
           sold = roundQty(Math.min(demand, available));
           soldOut = demand > available + 0.001;
-          if (demand > available + 0.001 && inSeason && launched(t)) counters.stockouts += 1;
+          if (demand > available + 0.001 && inSeason && launched(t)) {
+            counters.stockouts += 1;
+            half(t).stockouts += 1;
+          }
+          half(t).days += 1;
 
           let left = sold;
           for (const b of shelf) {
@@ -482,6 +510,10 @@ const generatePersona = (persona, personaIndex) => {
         const id = `B${storeIndex + 1}-${fmt(b.received).replaceAll("-", "").slice(2)}-${p.sku}${b.tag ? `-${b.tag}` : ""}`;
         inventoryRows.push([fmt(b.received), store.code, p.sku, id, b.qty, fmt(b.expiry)]);
         addStat(p.category, "received", b.qty);
+        if (b.expiry <= END) {
+          half(b.expiry).received += b.qty;
+          half(b.expiry).wasted += b.remaining;
+        }
         if (b.expiry <= END && b.remaining > 0) {
           addStat(p.category, "wasted", b.remaining, b.remaining * p.cost);
           wasted += b.remaining;
@@ -592,6 +624,11 @@ const generatePersona = (persona, personaIndex) => {
   if (events.uploadLagDays) console.log(`  last ${events.uploadLagDays} day(s) of sales not uploaded`);
   const pct = totals.received ? (100 * totals.wasted) / totals.received : 0;
   console.log(`  waste ${pct.toFixed(1)}% of units received, Rs ${Math.round(totals.wastedValue).toLocaleString("en-IN")} at cost`);
+  if (habits.follows) {
+    for (const [name, x] of Object.entries(split)) {
+      console.log(`  ${name === "before" ? "before FreshFlow" : "following FreshFlow"} (from ${fmt(followFrom)}): waste ${((100 * x.wasted) / x.received).toFixed(1)}%, sold out on ${((100 * x.stockouts) / x.days).toFixed(1)}% of product-days`);
+    }
+  }
 };
 
 PERSONAS.forEach((persona, i) => {

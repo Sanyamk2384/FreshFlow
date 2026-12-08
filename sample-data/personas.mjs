@@ -4,9 +4,15 @@
 // every pattern in plain words; keep the two in step.
 //
 // Fields
+//   tier              "metro" | "tier 2" | "tier 3" (city size, for the README)
 //   stores            [{ code, name, location, size, mix }]  size scales demand, mix per category
+//   clearExpiredDays  the owner takes expired stock off the shelf this many days after it
+//                     expires (the loader writes it off; it still counts as waste)
+//   town              small-town demand: marketDay (0 = Sunday) with marketBoost for the
+//                     weekly haat, harvest { months (0 = Jan), boost } when farm income comes in
 //   days              length of the history
-//   pick              which products the store carries (see pickProducts in generate.mjs)
+//   pick              which products the store carries (see pickProducts in generate.mjs);
+//                     exclude = names a small-town shop does not stock
 //   habits            how the owner runs the store:
 //     overOrder       [fresh, other] range of "order this much more than recent sales"
 //     reviewScale     multiplies the normal days between orders
@@ -16,6 +22,8 @@
 //     promos          { everyDays, share, levels, lengthDays } frequent promotions
 //     pullForward     shoppers stock up during promos and buy less afterwards
 //     missedDeliveries share of orders the supplier fails to bring
+//     follows          { fromShare } from this share of the history on, the owner orders
+//                      what FreshFlow suggests (forecast plus a buffer) instead of guessing
 //   events            one-off things that happen in the year:
 //     deadStock       products whose sales collapse part way through the year
 //     launches        products first stocked part way through
@@ -29,6 +37,8 @@
 export const PERSONAS = [
   {
     id: "mega-mart",
+    tier: "metro",
+    clearExpiredDays: 1,
     owner: "Riya Malhotra",
     email: "mega-mart@freshflow.demo",
     title: "Well-run 3-store chain",
@@ -54,6 +64,8 @@ export const PERSONAS = [
   },
   {
     id: "bulk-buyer",
+    tier: "metro",
+    clearExpiredDays: 5,
     owner: "Harish Gupta",
     email: "bulk-buyer@freshflow.demo",
     title: "Single store that buys in bulk",
@@ -76,6 +88,8 @@ export const PERSONAS = [
   },
   {
     id: "discount-lover",
+    tier: "metro",
+    clearExpiredDays: 2,
     owner: "Sana Qureshi",
     email: "discount-lover@freshflow.demo",
     title: "Two stores that run promotions every week",
@@ -97,6 +111,8 @@ export const PERSONAS = [
   },
   {
     id: "new-store",
+    tier: "metro",
+    clearExpiredDays: 1,
     owner: "Arjun Nair",
     email: "new-store@freshflow.demo",
     title: "Store that opened three weeks ago",
@@ -119,6 +135,8 @@ export const PERSONAS = [
   },
   {
     id: "fresh-corner",
+    tier: "metro",
+    clearExpiredDays: 1,
     owner: "Meena Iyer",
     email: "fresh-corner@freshflow.demo",
     title: "Small fresh-food shop with gaps in its records",
@@ -139,6 +157,61 @@ export const PERSONAS = [
       discontinued: { count: 2, atShare: [0.6, 0.8] },
       uploadLagDays: 2,
     },
+  },
+  {
+    id: "town-kirana",
+    tier: "tier 3",
+    clearExpiredDays: 3,
+    owner: "Ramesh Agarwal",
+    email: "town-kirana@freshflow.demo",
+    title: "Family kirana in a small town",
+    days: 365,
+    stores: [
+      {
+        code: "TK-01",
+        name: "Shree Balaji Kirana",
+        location: "Station Road, Sitapur (UP)",
+        size: 0.45,
+        mix: { Staples: 1.5, "Frozen & Instant": 0.3, "Breakfast & Spreads": 0.5, Beverages: 0.8, "Baby Care": 0.7, "Health & OTC": 1.2 },
+      },
+    ],
+    pick: {
+      count: 75,
+      freshShare: 0.15,
+      exclude: /croissant|mozzarella|greek|prawn|muffin|cheese|sausage|kebab|filter coffee|mushroom|cake|kulcha|broccoli|avocado|kiwi/i,
+    },
+    habits: {
+      overOrder: [[1.0, 1.25], [1.1, 1.5]],
+      reviewScale: 1,
+      bulkReviewDays: 7, // the distributor's salesman comes once a week
+      markdown: "none",
+      missedDeliveries: 0.07,
+    },
+    town: { marketDay: 3, marketBoost: 1.35, harvest: { months: [3, 4, 9, 10], boost: 1.15 } },
+    events: { riskLots: 0.03 },
+  },
+  {
+    id: "smart-bazaar",
+    tier: "tier 2",
+    clearExpiredDays: 1,
+    owner: "Kavita Joshi",
+    email: "smart-bazaar@freshflow.demo",
+    title: "Two-store supermarket that follows FreshFlow",
+    days: 300,
+    stores: [
+      { code: "SB-01", name: "Apna Bazaar Vijay Nagar", location: "Vijay Nagar, Indore (MP)", size: 0.8, mix: { Staples: 1.2, "Snacks & Biscuits": 1.2 } },
+      { code: "SB-02", name: "Apna Bazaar Rau", location: "Rau, Indore (MP)", size: 0.55, mix: { Staples: 1.4, "Frozen & Instant": 0.5, "Personal Care": 1.1 } },
+    ],
+    pick: { count: 130, freshShare: 0.3, exclude: /prawn|mozzarella|greek|croissant/i },
+    habits: {
+      overOrder: [[1.15, 1.5], [1.2, 1.6]], // before FreshFlow
+      reviewScale: 1,
+      markdown: "standard",
+      missedDeliveries: 0.03,
+      follows: { fromShare: 0.55 }, // uses FreshFlow's orders for the last ~4.5 months
+    },
+    town: { harvest: { months: [3, 9, 10], boost: 1.08 } },
+    events: { launches: { count: 3, atShare: [0.6, 0.8] }, riskLots: 0.04 },
   },
 ];
 
