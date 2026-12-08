@@ -184,6 +184,16 @@ Deleted `AIModel/app/ML_pipeline.py` (the per-request model, replaced by
 imported). Nothing referenced either file. The notes about them below are kept
 as history.
 
+### 2026-12-08 — Daily report as tables
+
+Each store in a saved report now has `tables` (remove, discount, donate, restock,
+pause, promotions: title, one-line description, count, and suggestions with
+ready-made `rows`: product, SKU, batch, quantity, date, action) and `dataSteps`,
+instead of `sections`. The web page and the PDF draw the same tables. Reports
+made before this show a "make it again" note. Products with no sales for 28 days
+and no stock are left out of the orders and listed once as a data step. The
+New / Changed / Repeat tags are no longer shown.
+
 ## Issues found but not fixed (left alone on purpose)
 
 - **Inconsistent success response shapes** across controllers (`{success, data}` vs `{success, batches, pagination}` vs `{success, pagination, data}`). Not fixed because normalizing it would change the existing API contract across every endpoint for cosmetic reasons only. The frontend's API layer handles each shape explicitly instead.

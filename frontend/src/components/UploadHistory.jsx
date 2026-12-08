@@ -88,10 +88,7 @@ export default function UploadHistory({ type, label, refreshKey }) {
     <Card>
       <div className="mb-4">
         <h2 className="font-display text-lg text-ink">Upload history</h2>
-        <p className="mt-1 text-sm text-muted">
-          Every {noun} file uploaded. Deleting an upload removes the rows it imported; the file stays listed here, and
-          you can upload it again at any time.
-        </p>
+        <p className="mt-1 text-sm text-muted">Deleting an upload removes the rows it added.</p>
       </div>
 
       {notice && (

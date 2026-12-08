@@ -169,10 +169,9 @@ async def daily_report_pdf(report_id: str, owner_id: str, db=Depends(get_databas
     async for s in db["suggestions"].find({"reportId": rid, "userStatus": {"$ne": None}}, {"key": 1, "userStatus": 1}):
         marks[s["key"]] = s["userStatus"]
     for store in report["stores"]:
-        for items in store["sections"].values():
-            for s in items:
-                if s["key"] in marks:
-                    s["userStatus"] = marks[s["key"]]
+        for s in daily_report.report_items(store):
+            if s["key"] in marks:
+                s["userStatus"] = marks[s["key"]]
     user = await db["users"].find_one({"_id": owner}, {"name": 1})
     pdf = pdf_report.render(report, user.get("name") if user else None)
     name = f"freshflow-report-{report['reportDate'].date().isoformat()}.pdf"

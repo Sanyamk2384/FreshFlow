@@ -69,11 +69,10 @@ const withMarks = async (report) => {
     .lean();
   const byId = new Map(marks.map((m) => [String(m._id), m]));
   for (const store of report.stores || []) {
-    for (const items of Object.values(store.sections || {})) {
-      for (const item of items) {
-        const mark = byId.get(String(item._id));
-        if (mark) Object.assign(item, { userStatus: mark.userStatus ?? null, userNote: mark.userNote, status: mark.status });
-      }
+    const items = [...(store.dataSteps || []), ...(store.tables || []).flatMap((t) => t.items)];
+    for (const item of items) {
+      const mark = byId.get(String(item._id));
+      if (mark) Object.assign(item, { userStatus: mark.userStatus ?? null, userNote: mark.userNote, status: mark.status });
     }
   }
   return report;

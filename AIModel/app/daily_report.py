@@ -28,8 +28,7 @@ from .uncertainty import estimate_spread
 
 FORECAST_DAYS = 35
 BACKTEST_EVERY_DAYS = 7
-SMALL_EXPIRED = 300      # Rs at cost: expired leftovers below this are listed together
-MAX_ORDERS = 25          # per store; the rest are counted, not listed
+MAX_ORDERS = 400         # per store; the rest are counted, not listed
 MAX_PRICE_TESTS = 3      # per store, so the owner is not asked to test everything at once
 MAX_PRICE_OTHER = 8
 ACTION_TYPES = ("remove_expired", "discount", "rotate", "transfer", "donate")
@@ -138,7 +137,8 @@ async def generate(db, owner: ObjectId, store: ObjectId | None = None, today: da
                 "name": stores[sid]["name"],
                 "code": stores[sid]["code"],
                 "metrics": metrics[sid],
-                "sections": sections[sid]["lists"],
+                "dataSteps": sections[sid]["lists"]["data"],
+                "tables": _tables(sections[sid]["lists"]),
                 "more": sections[sid]["more"],
             }
             for sid in store_ids
@@ -213,8 +213,8 @@ def _sections(suggestions, store_ids):
         orders = sorted([s for s in lists["orders"] if s["type"] == "order"], key=lambda s: -s["value"])
         pauses = sorted([s for s in lists["orders"] if s["type"] == "pause_order"], key=lambda s: -s["details"].get("coverDays", 0))
         entry["more"]["orders"] = max(0, len(orders) - MAX_ORDERS)
-        entry["more"]["pauses"] = max(0, len(pauses) - 10)
-        lists["orders"] = orders[:MAX_ORDERS] + pauses[:10]
+        entry["more"]["pauses"] = max(0, len(pauses) - MAX_ORDERS)
+        lists["orders"] = orders[:MAX_ORDERS] + pauses[:MAX_ORDERS]
         tests = sorted([s for s in lists["prices"] if s["type"] == "price_test"], key=lambda s: -s["value"])
         other = sorted([s for s in lists["prices"] if s["type"] != "price_test"], key=lambda s: -s["value"])
         entry["more"]["priceTests"] = max(0, len(tests) - MAX_PRICE_TESTS)
@@ -222,33 +222,106 @@ def _sections(suggestions, store_ids):
     return out
 
 
+# The report's tables, in this order: (key, title, what it means, suggestion types,
+# heading of the date column). The web page and the PDF both draw these.
+LISTS = [
+    ("remove", "Remove from the shelf", "Expired. Take these off the shelf and record them as waste.",
+     ("remove_expired",), "Expired"),
+    ("discount", "Discount or sell first",
+     "Likely to be left at expiry at full price. Put them at the front, or on offer at the discount shown "
+     "(you set the price).", ("discount", "rotate"), "Expires"),
+    ("donate", "Donate or move",
+     "Will not sell here before expiry. Give them away while still good (check each first), or send them to "
+     "the store that will sell them.", ("donate", "transfer"), "Expires"),
+    ("restock", "Restock",
+     "Order these today. Each quantity covers sales until the delivery after next; subtract anything "
+     "already on its way.", ("order",), "Arrives"),
+    ("pause", "Skip the next order", "More in stock than will sell soon.", ("pause_order",), "Stock lasts"),
+    ("promotions", "Promotions",
+     "Price changes worth trying, from how each product's sales moved with its price. Tests are short and "
+     "in one store; later reports show what they taught.", PRICE_TYPES, "For"),
+]
+
+
+def _rows(s: dict) -> list[dict]:
+    """One table row per product (a donation or move lists several)."""
+    d = s["details"]
+    t = s["type"]
+
+    def row(name, sku, batch, quantity, unit, when, action):
+        return {"product": name, "sku": sku, "batch": batch,
+                "quantity": qty_text(quantity, unit or "pcs") if quantity is not None else None,
+                "when": when, "action": action}
+
+    if t in ("donate", "transfer"):
+        to = d.get("toStoreName")
+        action = f"Donate by {date.fromisoformat(d['donateBy']):%d %b}" if t == "donate" else f"Move to {to}"
+        return [row(i["productName"], i.get("sku"), i.get("batchId"), i["quantity"], i.get("unit"),
+                    i.get("expiryDate"), action) for i in d["items"]]
+    if t == "remove_expired":
+        batches = d.get("batches") or []
+        batch = batches[0] + (f" +{len(batches) - 1}" if len(batches) > 1 else "") if batches else None
+        return [row(s["productName"], s["sku"], batch, d["quantity"], s["unit"], d.get("expiryDate"),
+                    f"Remove (cost {inr(s['value'])})")]
+    if t in ("discount", "rotate"):
+        if t == "rotate" or not d.get("discount"):
+            action = "Put at the front, full price"
+        else:
+            action = f"{d['discount']}% off"
+        left = d.get("donateQuantity") or 0
+        if left >= 1 and d.get("donateBy"):
+            action += f"; donate {qty_text(left, s['unit'] or 'pcs')} left by {date.fromisoformat(d['donateBy']):%d %b}"
+        return [row(s["productName"], s["sku"], s.get("batchId"), d["quantity"], s["unit"], d.get("expiryDate"), action)]
+    if t == "order":
+        usual = d.get("usualOrder")
+        action = f"Order (usual {qty_text(usual, s['unit'] or 'pcs')})" if usual else "Order"
+        return [row(s["productName"], s["sku"], None, d["quantity"], s["unit"], d.get("arrives"), action)]
+    if t == "pause_order":
+        usual = d.get("usualOrder")
+        return [row(s["productName"], s["sku"], None, d["stock"], s["unit"], f"{d['coverDays']:.0f} days",
+                    "Skip the next order" + (f" (usual {qty_text(usual, s['unit'] or 'pcs')})" if usual else ""))]
+    if t == "price_test":
+        return [row(s["productName"], s["sku"], None, None, None, f"{d['days']} days",
+                    f"Test {d['discount']}% off (Rs {d['salePrice']:g})")]
+    if t == "price_change":
+        return [row(s["productName"], s["sku"], None, None, None, "2 weeks",
+                    f"Try {d['discount']}% off (Rs {d['salePrice']:g})")]
+    if t == "promo_loss":
+        return [row(s["productName"], s["sku"], None, None, None, None,
+                    f"Stop the regular {d['discount']}% offer")]
+    return []
+
+
+def report_items(store: dict):
+    """Every suggestion shown for one store of a saved report."""
+    yield from store.get("dataSteps", [])
+    for t in store.get("tables", []):
+        yield from t["items"]
+
+
+def _tables(sections: dict) -> list[dict]:
+    items = [x for key in ("actions", "orders", "prices") for x in sections.get(key, [])]
+    out = []
+    for key, title, about, types, when in LISTS:
+        mine = [x for x in items if x["type"] in types]
+        for x in mine:
+            x["rows"] = _rows(x)
+        out.append({"key": key, "title": title, "about": about, "when": when,
+                    "count": sum(len(x["rows"]) for x in mine), "items": mine})
+    return out
+
+
 def _group_lists(suggestions, stores):
     """Donations and moves between stores become one list per store and day (or per
     destination store): that is how they get done, in one trip."""
     keep, groups = [], defaultdict(list)
-    small = defaultdict(list)
     for s in suggestions:
-        if s["type"] == "remove_expired" and s["value"] < SMALL_EXPIRED:
-            small[s["storeId"]].append(s)
-        elif s["type"] == "donate":
+        if s["type"] == "donate":
             groups[("donate", s["storeId"], s["details"]["donateBy"])].append(s)
         elif s["type"] == "transfer":
             groups[("transfer", s["storeId"], s["details"]["toStoreId"])].append(s)
         else:
             keep.append(s)
-    for sid, items in small.items():
-        if len(items) == 1:
-            keep.extend(items)
-            continue
-        listing = "; ".join(f"{s['productName']} {qty_text(s['details']['quantity'], s['unit'])}" for s in items[:15])
-        total = sum(s["value"] for s in items)
-        keep.append({**items[0], "key": f"remove_expired:{sid}:small", "productId": None, "sku": None,
-                     "productName": None, "unit": None, "value": round(total, 2),
-                     "title": f"Also take {len(items)} small expired leftovers off the shelf",
-                     "reason": f"{listing}{'; and more' if len(items) > 15 else ''}. Record as waste: {inr(total)} at cost.",
-                     "details": {"items": [{"productId": s["productId"], "productName": s["productName"],
-                                            "quantity": s["details"]["quantity"], "unit": s["unit"]} for s in items],
-                                 "count": len(items)}})
     for (kind, sid, extra), items in groups.items():
         items.sort(key=lambda s: -s["value"])
         lines = [{"productId": s["productId"], "productName": s["productName"], "sku": s["sku"], "batchId": s["batchId"],
@@ -285,9 +358,13 @@ def _data_steps(suggestions, states, ctx, store_ids, data_through, stale_days, r
     adds steps for new products, missing uploads and short histories."""
     keep = [s for s in suggestions if s["type"] != "data_step"]
     no_sales = defaultdict(list)
+    dropped = defaultdict(list)
     for s in suggestions:
         if s["type"] == "data_step":
-            no_sales[s["storeId"]].append(s["productName"])
+            if s["details"].get("kind") == "dropped":
+                dropped[s["storeId"]].append(s["productName"])
+            else:
+                no_sales[s["storeId"]].append(s["productName"])
     steps = []
 
     def step(sid, key, title, reason, value=0.0, details=None):
@@ -324,6 +401,11 @@ def _data_steps(suggestions, states, ctx, store_ids, data_through, stale_days, r
             step(sid, "no-sales", f"{len(no_sales[sid])} product{'s' if len(no_sales[sid]) > 1 else ''} have stock but no sales recorded",
                  f"{names}{more}. Check they are on the shelf and that their sales are recorded under the right SKU.",
                  1e4, {"count": len(no_sales[sid])})
+        if dropped[sid]:
+            n = len(dropped[sid])
+            names = ", ".join(sorted(dropped[sid])[:8]) + (f" and {n - 8} more" if n > 8 else "")
+            step(sid, "dropped", f"{n} product{'s' if n > 1 else ''} not sold for 4 weeks or more, none in stock",
+                 f"{names}. Left out of the orders: restock any you still sell.", 1e3, {"count": n})
     return keep + steps
 
 
@@ -419,13 +501,21 @@ def _headline(metrics, store_ids, stores, previous, suggestions, stale_days, dat
     prev_risk = None
     if previous:
         prev_risk = sum(st["metrics"]["atRisk"] for st in previous.get("stores", []) if st["storeId"] in store_ids)
-    risk = f"{inr(at_risk)} of stock on the shelf is likely to expire unsold"
-    if prev_risk is not None and prev_risk > 0:
-        risk += f" ({'down' if at_risk < prev_risk else 'up'} from {inr(prev_risk)} in the last report)"
-    parts.append(risk + ".")
     todo = sum(1 for s in suggestions if s["type"] in ACTION_TYPES)
     orders = sum(1 for s in suggestions if s["type"] == "order")
-    parts.append(f"{todo} thing{'s' if todo != 1 else ''} to act on today and {orders} order{'s' if orders != 1 else ''} to place.")
+    count = Counter(s["type"] for s in suggestions)
+    steps = [
+        (count["remove_expired"], "to take off the shelf"),
+        (count["discount"] + count["rotate"], "to discount or sell first"),
+        (sum(len(s["details"].get("items", [])) for s in suggestions if s["type"] in ("donate", "transfer")),
+         "to donate or move"),
+        (orders, "to restock"),
+    ]
+    steps = [f"{n} {what}" for n, what in steps if n]
+    if steps:
+        parts.append("Today: " + (", ".join(steps[:-1]) + " and " + steps[-1] if len(steps) > 1 else steps[0]) + ".")
+    else:
+        parts.append("Nothing needs doing on the shelf today.")
     if stale_days:
         parts.append(f"Sales after {data_through:%d %b} are not uploaded yet.")
     return {
@@ -493,9 +583,6 @@ def _changes(ctx, sales, revenue, states, store_ids, data_through, today, prev_k
     crossed = [st for st in states.values() if st.store_id in store_ids and 56 <= st.history_days < 63]
     if crossed:
         out.append({"kind": "data", "text": f"{len(crossed)} product-store{'s' if len(crossed) > 1 else ''} now have 8 weeks of sales: price suggestions start for them.", "value": 4e5})
-    tags = Counter(sug.get("tag") for sug in suggestions if sug["type"] != "data_step")
-    if prev_keys:
-        out.append({"kind": "summary", "text": f"Since the last report: {tags.get('new', 0)} new suggestions, {tags.get('changed', 0)} changed, {tags.get('repeat', 0)} still open.", "value": 9e5})
     out.sort(key=lambda c: -c["value"])
     return out[:12]
 

@@ -39,6 +39,7 @@ DISCOUNTS = [5, 10, 15, 20, 25, 30, 40, 50]
 PRICE_LEVELS = [0, 5, 10, 15, 20]
 MIN_MARGIN = 0.10            # everyday prices stay at least 10% above cost
 GOODWILL = 0.15              # a stockout also costs some of the customer's goodwill (share of price)
+DROPPED_DAYS = 28            # no sales this long and nothing on the shelf: the shop stopped selling it
 MIN_SERVICE = 0.75          # lowest chance of not running out an order aims for
 HOLDING_PER_MONTH = 0.015    # cost of keeping a unit on the shelf a month (share of cost)
 DISPOSAL = 0.05              # cost of throwing a unit away (share of cost)
@@ -249,6 +250,16 @@ class Engine:
                                    title=f"{product['name']}: stock but no sales recorded",
                                    reason="Check it is on the shelf and that its sales are recorded under the right SKU.",
                                    conf="Low", details={"quantity": stock}))
+            return
+
+        sold = np.flatnonzero(np.nan_to_num(ctx.panel.qty[i]) > 0)
+        idle = int(ctx.panel.qty.shape[1] - 1 - sold[-1]) if len(sold) else history
+        if idle >= DROPPED_DAYS and not live:
+            # Not sold for weeks and none on the shelf: the owner stopped stocking it.
+            # Ordering it from its old sales would bring back what they dropped.
+            self.add(self.base(state, "data_step", 0, title=f"{product['name']}: not sold for {idle} days",
+                               reason="Left out of the orders.", conf="High",
+                               details={"kind": "dropped", "idleDays": idle}))
             return
 
         alpha, sigma = float(ctx.alpha[i]), float(ctx.sigma[i])

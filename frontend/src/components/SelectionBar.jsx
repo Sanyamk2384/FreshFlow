@@ -14,7 +14,7 @@ export default function SelectionBar({ selection, totalCount, pageCount, noun, p
   if (selection.count === 0) {
     return (
       <div className="flex flex-col gap-3 rounded-lg border border-hairline px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-        <span className="text-sm text-muted">Tick {pluralNoun} to select them, or use the box in the header to select a whole page.</span>
+        <span className="text-sm text-muted">None selected</span>
         <Button variant="danger" size="sm" disabled className="opacity-50">
           Delete selected
         </Button>

@@ -30,7 +30,7 @@ export default function Login() {
   return (
     <div>
       <h1 className="font-display text-xl text-ink">Welcome back</h1>
-      <p className="mt-1 text-sm text-muted">Log in to view today's at-risk inventory.</p>
+      <p className="mt-1 text-sm text-muted">Log in to see what to do today.</p>
 
       <form onSubmit={handleSubmit(onSubmit)} className="mt-6 flex flex-col gap-4">
         <Input

@@ -161,10 +161,10 @@ function EditBatchForm({ batch, onSubmit, onCancel, submitting, serverError }) {
 }
 
 const STATUS_TABS = [
-  { value: "onShelf", label: "On shelf", hint: "Stock you can still sell, first-expiry-first-out" },
-  { value: "expired", label: "Expired (waste)", hint: "Stock left over after its expiry date, newest first" },
-  { value: "soldOut", label: "Sold out", hint: "Batches with nothing left, newest first" },
-  { value: "all", label: "All", hint: "Every batch, latest expiry first" },
+  { value: "onShelf", label: "On shelf", hint: "Stock you can still sell" },
+  { value: "expired", label: "Expired (waste)", hint: "Left over after the expiry date" },
+  { value: "soldOut", label: "Sold out", hint: "Nothing left" },
+  { value: "all", label: "All", hint: "Every batch" },
 ];
 
 // FEFO for stock on the shelf; history views show the most recent first.

@@ -28,11 +28,6 @@ MUTED = colors.HexColor("#6b7280")
 LINE = colors.HexColor("#e5e7eb")
 SOFT = colors.HexColor("#f3f4f6")
 ACCENT = colors.HexColor("#0f766e")
-TAGS = {
-    "new": ("NEW", colors.HexColor("#1d4ed8")),
-    "changed": ("CHANGED", colors.HexColor("#b45309")),
-    "repeat": ("REPEAT", colors.HexColor("#6b7280")),
-}
 SURE = {"High": colors.HexColor("#15803d"), "Medium": colors.HexColor("#b45309"), "Low": colors.HexColor("#b91c1c")}
 SERIES_COLORS = [colors.HexColor(c) for c in ("#0f766e", "#1d4ed8", "#b45309", "#7c3aed", "#be123c")]
 
@@ -63,13 +58,6 @@ def as_date(value) -> date:
     return date.fromisoformat(str(value)[:10])
 
 
-def tag_cell(s: dict) -> Paragraph:
-    label, color = TAGS.get(s.get("tag") or "new", TAGS["new"])
-    if s.get("tag") == "repeat" and s.get("repeatDays"):
-        label = f"REPEAT x{s['repeatDays'] + 1}"
-    return Paragraph(f'<font color="{color.hexval()}"><b>{label}</b></font>', SMALL)
-
-
 def sure_cell(s: dict) -> Paragraph:
     c = SURE.get(s.get("confidence"), MUTED)
     return Paragraph(f'<font color="{c.hexval()}"><b>{esc(s.get("confidence"))}</b></font>', SMALL)
@@ -91,11 +79,11 @@ def table(rows, widths, head=True) -> Table:
     return t
 
 
-def kpi(label: str, value: str, note: str = "") -> Table:
+def kpi(label: str, value: str, note: str = "", width: float = 43 * mm) -> Table:
     cell = [Paragraph(esc(label), MUTE), Paragraph(esc(value), BIG)]
     if note:
         cell.append(Paragraph(esc(note), MUTE))
-    t = Table([[cell]], colWidths=[43 * mm])
+    t = Table([[cell]], colWidths=[width])
     t.setStyle(TableStyle([
         ("BOX", (0, 0), (-1, -1), 0.6, LINE),
         ("BACKGROUND", (0, 0), (-1, -1), colors.white),
@@ -116,35 +104,64 @@ def compare(now: float, before: float | None, lower_is_better: bool = True) -> s
 
 # ------------------------------------------------------------------ sections
 
-def suggestion_rows(items, with_tag=True):
-    rows = [[Paragraph(h, CELL_HEAD) for h in (["", "What to do", "Why", "Sure?"] if with_tag else ["What to do", "Why", "Sure?"])]]
+def step_rows(items):
+    rows = [[Paragraph(h, CELL_HEAD) for h in ("What to do", "Why")]]
     for s in items:
-        why = esc(s["reason"])
-        if s.get("change"):
-            why = f"<b>Changed:</b> {esc(s['change'])}. " + why
-        if s.get("note"):
-            why += f" <i>{esc(s['note'])}</i>"
-        row = [Paragraph(f"<b>{esc(s['title'])}</b>", SMALL), Paragraph(why, SMALL), sure_cell(s)]
-        rows.append(([tag_cell(s)] if with_tag else []) + row)
+        rows.append([Paragraph(f"<b>{esc(s['title'])}</b>", SMALL), Paragraph(esc(s["reason"]), SMALL)])
     return rows
 
 
-def order_rows(items):
-    rows = [[Paragraph(h, CELL_HEAD) for h in ("", "Product", "Order", "Usual", "Arrives", "Run-out chance", "Sure?")]]
-    for s in items:
-        d, e = s["details"], s["expected"]
-        unit = s.get("unit") or "pcs"
-        fmt = (lambda q: f"{q:.1f} kg") if unit == "kg" else (lambda q: f"{q:.0f}")
-        rows.append([
-            tag_cell(s),
-            Paragraph(f"<b>{esc(s['productName'])}</b><br/>{esc(s.get('change') or '')}", SMALL),
-            Paragraph(f"<b>{fmt(d['quantity'])}</b>", SMALL),
-            Paragraph(fmt(d["usualOrder"]) if d.get("usualOrder") else "-", SMALL),
-            Paragraph(as_date(d["arrives"]).strftime("%d %b"), SMALL),
-            Paragraph(f"{e.get('stockoutChance', 0):.0%}", SMALL),
-            sure_cell(s),
-        ])
-    return rows
+COLUMNS = [("product", "Product", 42), ("sku", "SKU", 17), ("batch", "Batch", 36), ("quantity", "Qty", 17),
+           ("when", None, 17), ("action", "Action", 45)]
+TICK = 6 * mm
+
+
+def when_text(value) -> str:
+    if not value:
+        return ""
+    try:
+        return as_date(value).strftime("%d %b")
+    except ValueError:
+        return str(value)
+
+
+def list_table(t: dict) -> Table:
+    """One of the report's lists as a plain table, with a box to tick on paper.
+    Columns with nothing in them are left out."""
+    rows = [(s, r) for s in t["items"] for r in s["rows"]]
+    cols = [c for c in COLUMNS if any(r.get(c[0]) for _, r in rows)]
+    scale = (180 * mm - TICK) / sum(w for _, _, w in cols)
+    head = [Paragraph(esc(h or t["when"]), CELL_HEAD) for _, h, _ in cols] + [Paragraph("", CELL_HEAD)]
+    body = []
+    for s, r in rows:
+        cells = []
+        for key, _, _ in cols:
+            v = when_text(r.get(key)) if key == "when" else esc(r.get(key) or "")
+            cells.append(Paragraph(f"<b>{v}</b>" if key == "product" else v, SMALL))
+        mark = {"done": "done", "skipped": "skip"}.get(s.get("userStatus"), "")
+        cells.append(Paragraph(mark, MUTE) if mark else tick_box())
+        body.append(cells)
+    return table([head] + body, [w * scale for _, _, w in cols] + [TICK])
+
+
+def tick_box() -> Table:
+    """A small empty square to tick on paper."""
+    box = Table([[""]], colWidths=[3.2 * mm], rowHeights=[3.2 * mm])
+    box.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.6, MUTED)]))
+    return box
+
+
+def short_inr(v: float) -> str:
+    """Rs 5.3 lakh / Rs 48k: fits a small box."""
+    if v >= 1e5:
+        return f"Rs {v / 1e5:.1f} lakh"
+    if v >= 1e3:
+        return f"Rs {v / 1e3:.0f}k"
+    return inr(v)
+
+
+def count_of(report, key) -> int:
+    return sum(t["count"] for st in report["stores"] for t in st.get("tables", []) if t["key"] == key)
 
 
 def daily_chart(charts) -> Drawing | None:
@@ -234,29 +251,27 @@ def render(report: dict, owner_name: str | None = None) -> bytes:
     story.append(Paragraph(esc(head["text"]), LEAD))
     story.append(Spacer(1, 8))
     usual = head.get("usualForThatDay")
+    w = 29.5 * mm
     cards = [
-        kpi(f"Sales on {data_day:%a %d %b}", inr(head["salesLastDay"]),
-            f"usual {inr(usual)}" if usual else ""),
-        kpi("Waste, last 7 days (at cost)", inr(head["waste7"]), compare(head["waste7"], head.get("wastePrev7"))),
-        kpi("Likely to expire unsold", inr(head["atRisk"]),
-            f"last report {inr(head['atRiskPrev'])}" if head.get("atRiskPrev") is not None else "stock on the shelf now"),
-        kpi("To do today", f"{head['actions']} + {head['orders']}", "actions + orders"),
+        kpi(f"Sales {data_day:%a %d %b}", short_inr(head["salesLastDay"]), f"usual {short_inr(usual)}" if usual else "", w),
+        kpi("Remove", str(count_of(report, "remove")), "expired", w),
+        kpi("Discount or sell first", str(count_of(report, "discount")), "batches", w),
+        kpi("Donate or move", str(count_of(report, "donate")), "items", w),
+        kpi("Restock", str(count_of(report, "restock")), "products", w),
+        kpi("Promotions", str(count_of(report, "promotions")), "to try or stop", w),
     ]
-    grid = Table([cards], colWidths=[45 * mm] * 4)
+    grid = Table([cards], colWidths=[30 * mm] * 6)
     grid.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 2)]))
     story.append(grid)
 
     if len(report["stores"]) > 1:
         story.append(Paragraph("Stores side by side", H3))
-        rows = [[Paragraph(h, CELL_HEAD) for h in ("Store", "Sales last 7 days", "Waste 7 days", "At risk", "Act today", "Orders")]]
+        rows = [[Paragraph(h, CELL_HEAD) for h in ("Store", "Sales last 7 days", "Remove", "Discount", "Donate / move", "Restock")]]
         for st in report["stores"]:
-            m = st["metrics"]
-            acts = len(st["sections"]["actions"])
-            orders = sum(1 for s in st["sections"]["orders"] if s["type"] == "order")
-            rows.append([Paragraph(f"<b>{esc(st['name'])}</b>", SMALL), Paragraph(inr(m["salesLast7"]), SMALL),
-                         Paragraph(inr(m["waste7"]), SMALL), Paragraph(inr(m["atRisk"]), SMALL),
-                         Paragraph(str(acts), SMALL), Paragraph(str(orders), SMALL)])
-        story.append(table(rows, [52 * mm, 30 * mm, 26 * mm, 26 * mm, 22 * mm, 22 * mm]))
+            n = {t["key"]: t["count"] for t in st.get("tables", [])}
+            rows.append([Paragraph(f"<b>{esc(st['name'])}</b>", SMALL), Paragraph(inr(st["metrics"]["salesLast7"]), SMALL)]
+                        + [Paragraph(str(n.get(k, 0)), SMALL) for k in ("remove", "discount", "donate", "restock")])
+        story.append(table(rows, [52 * mm, 32 * mm, 24 * mm, 24 * mm, 24 * mm, 24 * mm]))
 
     if report.get("changes"):
         story.append(Paragraph("What changed", H3))
@@ -272,49 +287,25 @@ def render(report: dict, owner_name: str | None = None) -> bytes:
             line += f"; not following cost about {inr(out['missed'])}"
         story.append(Paragraph(line + ". Details on the last pages.", BODY))
 
-    # ---- per store: what to do
+    # ---- per store: the lists
     for st in report["stores"]:
-        secs = st["sections"]
         story.append(PageBreak())
         story.append(Paragraph(f"What to do today: {esc(st['name'])}", H2))
-        story.append(Paragraph("Sorted by what needs doing soonest and the money at stake. NEW = first time suggested, "
-                               "CHANGED = numbers changed since the last report, REPEAT = still open.", MUTE))
-        if secs["data"]:
-            story.append(Paragraph("First: data", H3))
-            story.append(table(suggestion_rows(secs["data"], with_tag=False), [62 * mm, 103 * mm, 15 * mm]))
-        acts = secs["actions"]
-        if acts:
-            story.append(Paragraph("Act on these batches", H3))
-            story.append(table(suggestion_rows(acts[:40]), [16 * mm, 50 * mm, 99 * mm, 15 * mm]))
-            if len(acts) > 40:
-                story.append(Paragraph(f"... and {len(acts) - 40} more in the app.", MUTE))
-        else:
-            story.append(Paragraph("Act on these batches", H3))
-            story.append(Paragraph("Nothing on the shelf needs action today.", BODY))
-        orders = [s for s in secs["orders"] if s["type"] == "order"]
-        pauses = [s for s in secs["orders"] if s["type"] == "pause_order"]
-        story.append(CondPageBreak(40 * mm))
-        story.append(Paragraph("Orders to place", H3))
-        if orders:
-            story.append(Paragraph("Quantities cover sales until the delivery after next, at a level that balances "
-                                   "running out against waste for each product. If an order is already on its way, "
-                                   "subtract it.", MUTE))
-            story.append(table(order_rows(orders), [16 * mm, 62 * mm, 18 * mm, 18 * mm, 18 * mm, 30 * mm, 18 * mm]))
-            if st["more"].get("orders"):
-                story.append(Paragraph(f"... and {st['more']['orders']} smaller orders in the app.", MUTE))
-        else:
-            story.append(Paragraph("No orders needed today.", BODY))
-        if pauses:
-            story.append(Paragraph("Pause orders (more stock than needed)", H3))
-            story.append(table(suggestion_rows(pauses), [16 * mm, 50 * mm, 99 * mm, 15 * mm]))
-            if st["more"].get("pauses"):
-                story.append(Paragraph(f"... and {st['more']['pauses']} more in the app.", MUTE))
-        if secs["prices"]:
-            story.append(CondPageBreak(40 * mm))
-            story.append(Paragraph("Prices", H3))
-            story.append(Paragraph("From how each product's sales changed at different prices. Tests are short and in "
-                                   "one store; the next reports show what they taught.", MUTE))
-            story.append(table(suggestion_rows(secs["prices"]), [16 * mm, 50 * mm, 99 * mm, 15 * mm]))
+        if st.get("dataSteps"):
+            story.append(Paragraph("Before you start", H3))
+            story.append(table(step_rows(st["dataSteps"]), [62 * mm, 118 * mm]))
+        shown = 0
+        for t in st.get("tables", []):
+            if not t["count"]:
+                continue
+            shown += 1
+            story.append(CondPageBreak(35 * mm))
+            story.append(Paragraph(f"{esc(t['title'])} ({t['count']})", H3))
+            story.append(Paragraph(esc(t["about"]), MUTE))
+            story.append(Spacer(1, 3))
+            story.append(list_table(t))
+        if not shown:
+            story.append(Paragraph("Nothing to do in this store today.", BODY))
 
     # ---- results and accuracy
     story.append(PageBreak())

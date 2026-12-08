@@ -1,24 +1,23 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { listStores } from "../api/stores.js";
-import { createDailyReport, getLatestReport } from "../api/reports.js";
+import { getInventorySummary } from "../api/inventory.js";
+import { createDailyReport, getLatestReport, markSuggestion } from "../api/reports.js";
 import { extractErrorMessage } from "../api/client.js";
 import Card from "../components/Card.jsx";
-import StatCard from "../components/StatCard.jsx";
-import Badge from "../components/Badge.jsx";
 import Button from "../components/Button.jsx";
 import Select from "../components/Select.jsx";
 import Spinner from "../components/Spinner.jsx";
 import EmptyState from "../components/EmptyState.jsx";
 import ErrorState from "../components/ErrorState.jsx";
 import LineChart from "../components/LineChart.jsx";
-import { formatCurrency, formatDate } from "../utils/format.js";
+import { ActionCards, ListTable, mergedList } from "../components/ActionLists.jsx";
+import { formatDate } from "../utils/format.js";
 
-// At a glance, from the latest daily report. Everything in detail is on the
+// At a glance, from the latest daily report. Everything in full is on the
 // Daily report page.
 
-const TOP = 5;
-const SURE_TONE = { High: "success", Medium: "warning", Low: "danger" };
+const PREVIEW_ROWS = 8;
 const shortDay = (iso) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", timeZone: "UTC" });
 const compact = (v) =>
@@ -28,6 +27,8 @@ export default function Dashboard() {
   const [stores, setStores] = useState([]);
   const [storeId, setStoreId] = useState("");
   const [state, setState] = useState({ loading: true, error: null, report: null });
+  const [stock, setStock] = useState(null);
+  const [list, setList] = useState("restock");
   const [making, setMaking] = useState(false);
   const [makeError, setMakeError] = useState(null);
 
@@ -39,6 +40,9 @@ export default function Dashboard() {
 
   const load = useCallback(async () => {
     setState((s) => ({ ...s, loading: true, error: null }));
+    getInventorySummary(storeId ? { storeId } : {})
+      .then((r) => setStock(r.onShelfStock))
+      .catch(() => setStock(null));
     try {
       setState({ loading: false, error: null, report: await getLatestReport(storeId) });
     } catch (error) {
@@ -63,21 +67,19 @@ export default function Dashboard() {
     }
   };
 
+  const onMark = async (item, status) => {
+    await markSuggestion(item._id, status);
+    setState((s) => {
+      const report = structuredClone(s.report);
+      for (const st of report.stores) {
+        for (const t of st.tables || []) for (const entry of t.items) if (entry._id === item._id) entry.userStatus = status;
+      }
+      return { ...s, report };
+    });
+  };
+
   const report = state.report;
-  const head = report?.headline;
-
-  // The most urgent batch actions across the stores in view (data steps first).
-  const top = useMemo(() => {
-    if (!report) return [];
-    const items = report.stores.flatMap((s) =>
-      [...(s.sections.data || []), ...(s.sections.actions || [])].map((item) => ({ ...item, storeName: s.name })),
-    );
-    return items.filter((i) => !i.userStatus).slice(0, TOP);
-  }, [report]);
-  const openActions = report
-    ? report.stores.reduce((n, s) => n + (s.sections.actions || []).filter((i) => !i.userStatus).length, 0)
-    : 0;
-
+  const table = mergedList(report, list);
   const chart = report?.charts?.dailyRevenue;
 
   return (
@@ -87,7 +89,7 @@ export default function Dashboard() {
           <h1 className="font-display text-2xl text-ink">Dashboard</h1>
           {report && (
             <p className="mt-1 text-sm text-muted">
-              From the report of {formatDate(report.reportDate)} - sales up to {formatDate(report.dataThrough)}
+              {formatDate(report.reportDate)} - sales up to {formatDate(report.dataThrough)}
             </p>
           )}
         </div>
@@ -121,7 +123,7 @@ export default function Dashboard() {
       ) : !report ? (
         <EmptyState
           title="No report yet"
-          description="Upload your stores, products, deliveries and sales, then make the first report."
+          description="Upload your data, then make the first report."
           action={
             <Button onClick={make} loading={making}>
               {making ? "Making report..." : "Make today's report"}
@@ -130,51 +132,49 @@ export default function Dashboard() {
         />
       ) : (
         <>
-          <Card>
-            <p className="text-base text-ink">{head.text}</p>
-          </Card>
+          <p className="text-base text-ink">{report.headline.text}</p>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <StatCard
-              label="Sales, last day"
-              value={formatCurrency(head.salesLastDay)}
-              hint={head.usualForThatDay ? `usual ${formatCurrency(head.usualForThatDay)}` : undefined}
-            />
-            <StatCard
-              label="Waste, last 7 days"
-              value={formatCurrency(head.waste7)}
-              hint={head.wastePrev7 != null ? `week before ${formatCurrency(head.wastePrev7)}` : "at cost"}
-              tone="warning"
-            />
-            <StatCard label="Likely to expire unsold" value={formatCurrency(head.atRisk)} hint="at cost" tone="danger" />
-            <StatCard label="To do today" value={`${openActions} + ${head.orders}`} hint="batch actions + orders" />
-          </div>
+          <ActionCards report={report} stock={stock} active={list} onSelect={setList} />
 
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
-            <Card className="lg:col-span-3">
-              <div className="mb-2 flex items-center justify-between">
-                <h2 className="font-display text-lg text-ink">Do first</h2>
-                <Link to="/reports" className="text-xs text-muted underline hover:text-ink">
-                  All {openActions} actions and {head.orders} orders
+          {report.stores.some((s) => s.tables) ? (
+            <Card>
+              <div className="mb-3 flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
+                <h2 className="font-display text-lg text-ink">{table?.title}</h2>
+                <Link to={`/reports#${list}`} className="text-xs text-muted underline hover:text-ink">
+                  Open in the daily report
                 </Link>
               </div>
-              {top.length ? (
-                <ul>
-                  {top.map((item) => (
-                    <li key={item._id || item.key} className="flex items-start justify-between gap-3 border-b border-hairline py-2.5 last:border-0">
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-ink">{item.title}</p>
-                        {report.stores.length > 1 && <p className="text-xs text-muted">{item.storeName}</p>}
-                      </div>
-                      <Badge tone={SURE_TONE[item.confidence] || "neutral"}>{item.confidence}</Badge>
-                    </li>
-                  ))}
-                </ul>
+              {table?.count ? (
+                <>
+                  <p className="mb-3 text-sm text-muted">{table.about}</p>
+                  <ListTable table={table} onMark={onMark} limit={PREVIEW_ROWS} />
+                </>
               ) : (
-                <p className="text-sm text-muted">Nothing urgent on the shelf.</p>
+                <p className="text-sm text-muted">Nothing here today.</p>
               )}
             </Card>
+          ) : (
+            <Card>
+              <p className="text-sm text-body">This report was made by an older version.</p>
+              <Button className="mt-3" onClick={make} loading={making}>
+                {making ? "Making report..." : "Make it again"}
+              </Button>
+            </Card>
+          )}
 
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
+            {chart?.series?.length > 0 && (
+              <Card className="lg:col-span-3">
+                <h2 className="mb-2 font-display text-lg text-ink">Sales, last 4 weeks</h2>
+                <LineChart
+                  title="Daily sales for the last 4 weeks"
+                  labels={chart.dates}
+                  series={chart.series.slice(0, 3).map((s) => ({ name: s.name, values: s.values }))}
+                  format={compact}
+                  formatLabel={shortDay}
+                />
+              </Card>
+            )}
             <Card className="lg:col-span-2">
               <h2 className="font-display text-lg text-ink">What changed</h2>
               {report.changes?.length ? (
@@ -186,27 +186,8 @@ export default function Dashboard() {
               ) : (
                 <p className="mt-2 text-sm text-muted">Nothing notable since the last report.</p>
               )}
-              {report.outcomes?.checked > 0 && (
-                <p className="mt-4 border-t border-hairline pt-3 text-sm text-body">
-                  Earlier suggestions: {report.outcomes.followed} of {report.outcomes.checked} followed, saving about{" "}
-                  {formatCurrency(report.outcomes.saved)}.
-                </p>
-              )}
             </Card>
           </div>
-
-          {chart?.series?.length > 0 && (
-            <Card>
-              <h2 className="mb-2 font-display text-lg text-ink">Sales, last 4 weeks</h2>
-              <LineChart
-                title="Daily sales for the last 4 weeks"
-                labels={chart.dates}
-                series={chart.series.slice(0, 3).map((s) => ({ name: s.name, values: s.values }))}
-                format={compact}
-                formatLabel={shortDay}
-              />
-            </Card>
-          )}
         </>
       )}
     </div>

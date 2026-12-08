@@ -58,8 +58,7 @@ export default function ColumnMatcher({
       <div className="border-b border-hairline px-4 py-3">
         <h3 className="font-display text-base text-ink">Match your columns</h3>
         <p className="mt-0.5 text-sm text-muted">
-          Choose which column in <strong className="text-ink">{fileName}</strong> holds each piece of information.
-          We've matched what we could. Columns you don't match are ignored.
+          Check the matches for <strong className="text-ink">{fileName}</strong>.
         </p>
       </div>
 

@@ -145,12 +145,7 @@ function UploadPanel({ tab, saved, onSaved, onUploaded }) {
 
   return (
     <Card>
-      <p className="mb-4 text-sm text-muted">
-        Any CSV export works: after you choose files, you match their columns to what the app needs. You can pick
-        several files with the same columns (for example one per month); they are uploaded one after another, in
-        file-name order.
-        {saved && " Your saved matching for this type is applied automatically."}
-      </p>
+      {saved && <p className="mb-4 text-sm text-muted">Your saved column matching is used.</p>}
 
       <FileDropzone onFilesSelected={handleFilesSelected} disabled={uploading} label={dropLabel} />
 
@@ -280,15 +275,11 @@ export default function UploadCsv() {
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="font-display text-2xl text-ink">Upload data</h1>
-        <p className="mt-1 text-sm text-muted">
-          Upload in this order: stores, products, all inventory batches, then sales (oldest month first). Later
-          uploads use the SKUs, store codes and batches already on file, and each sale takes stock from the batches
-          on the shelf that day.
-        </p>
+        <p className="mt-1 text-sm text-muted">Upload in the order of the steps below.</p>
       </div>
 
       <div className="flex w-fit flex-wrap gap-1 rounded-full bg-surface-soft p-1.5">
-        {TABS.map((t) => (
+        {TABS.map((t, i) => (
           <button
             key={t.key}
             onClick={() => setActiveTab(t.key)}
@@ -296,6 +287,7 @@ export default function UploadCsv() {
               activeTab === t.key ? "bg-canvas text-ink shadow-soft" : "text-muted hover:text-ink"
             }`}
           >
+            <span className="mr-1.5 text-muted">{i + 1}</span>
             {t.label}
           </button>
         ))}
