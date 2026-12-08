@@ -4,6 +4,7 @@ import {
   listInventoryBatches,
   listInventoryBatchIds,
   getInventorySummary,
+  writeOffExpired,
   createInventoryBatch,
   updateInventoryBatch,
 } from "../api/inventory.js";
@@ -161,15 +162,17 @@ function EditBatchForm({ batch, onSubmit, onCancel, submitting, serverError }) {
 }
 
 const STATUS_TABS = [
+  { value: "expiringSoon", label: "Expiring soon", hint: "Sell these first: 1 day ahead for fresh items, up to a month for long-life ones" },
   { value: "onShelf", label: "On shelf", hint: "Stock you can still sell" },
-  { value: "expired", label: "Expired", hint: "Left over after the expiry date" },
+  { value: "expired", label: "Expired", hint: "Still on the shelf after the expiry date: take these off" },
   { value: "soldOut", label: "Sold out", hint: "Nothing left" },
+  { value: "writtenOff", label: "Written off", hint: "Expired stock taken off the shelf" },
   { value: "all", label: "All", hint: "Every batch" },
 ];
 
 // FEFO for stock on the shelf; history views show the most recent first.
 const sortFor = (status) =>
-  status === "onShelf"
+  status === "onShelf" || status === "expiringSoon"
     ? { sortField: "expirationDate", sortOrder: "asc" }
     : status === "soldOut"
       ? { sortField: "receivedDate", sortOrder: "desc" }
@@ -184,13 +187,13 @@ const useDebounced = (value, ms) => {
   return debounced;
 };
 
-function ExpiryCell({ date }) {
-  const days = daysUntil(date);
+function ExpiryCell({ date, empty }) {
+  const days = empty ? null : daysUntil(date);
   return (
     <div className="flex items-center gap-2">
       <span>{formatDate(date)}</span>
       {/* A batch can't be sold on its expiry date: 1 = today is the last day. */}
-      {days <= 0 && <Badge tone="danger">Expired</Badge>}
+      {days !== null && days <= 0 && <Badge tone="danger">Expired</Badge>}
       {days === 1 && <Badge tone="danger">Last day</Badge>}
       {days > 1 && days <= 3 && <Badge tone="warning">{days} days</Badge>}
     </div>
@@ -202,7 +205,8 @@ export default function Inventory() {
   const [summary, setSummary] = useState(null);
   const [stores, setStores] = useState([]);
   const [products, setProducts] = useState([]);
-  const [status, setStatus] = useState("onShelf");
+  const [status, setStatus] = useState("expiringSoon");
+  const [writeOff, setWriteOff] = useState(null); // null | "confirm" | "busy"
   const [storeId, setStoreId] = useState("");
   const [category, setCategory] = useState("");
   const [search, setSearch] = useState("");
@@ -261,6 +265,19 @@ export default function Inventory() {
   const reload = () => {
     load();
     loadSummary();
+  };
+
+  const writeOffOld = async () => {
+    setWriteOff("busy");
+    try {
+      const { batches } = await writeOffExpired({ storeId: storeId || undefined });
+      setNotice(`${formatNumber(batches)} expired batches written off.`);
+      reload();
+    } catch (error) {
+      setNotice(extractErrorMessage(error, "Could not write off the expired stock."));
+    } finally {
+      setWriteOff(null);
+    }
   };
 
   const categories = useMemo(() => [...new Set(products.map((p) => p.category))].sort(), [products]);
@@ -345,15 +362,15 @@ export default function Inventory() {
             hint={`${formatNumber(summary.onShelfStock.products)} products, ${formatNumber(summary.counts.onShelf)} batches`}
           />
           <StatCard
+            label="Expiring soon"
+            value={formatNumber(summary.counts.expiringSoon)}
+            hint={`batches of ${formatNumber(summary.expiringSoon.products)} products, ${formatCurrency(summary.expiringSoon.sellingValue)}`}
+          />
+          <StatCard
             label="Sold before expiry"
             value={summary.soldInTime ? `${(summary.soldInTime.share * 100).toFixed(1)}%` : "-"}
             hint="of stock due in the last 30 days"
             tone="success"
-          />
-          <StatCard
-            label="Batches sold out"
-            value={formatNumber(summary.counts.soldOut)}
-            hint={`of ${formatNumber(summary.counts.all)} batches recorded`}
           />
         </div>
       )}
@@ -376,6 +393,30 @@ export default function Inventory() {
           </button>
         ))}
       </div>
+
+      {status === "expired" && summary?.expiredBeforeWriteOff?.batches > 0 && (
+        <div className="flex flex-col gap-3 rounded-lg border border-hairline bg-surface-soft px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-body">
+            {formatNumber(summary.expiredBeforeWriteOff.batches)} batches expired more than{" "}
+            {summary.expiredBeforeWriteOff.days} days ago and are probably gone. Write them off to clear the list; they
+            still count as waste.
+          </p>
+          {writeOff === "confirm" ? (
+            <div className="flex shrink-0 gap-2">
+              <Button size="sm" onClick={writeOffOld}>
+                Write off {formatNumber(summary.expiredBeforeWriteOff.batches)}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setWriteOff(null)}>
+                Cancel
+              </Button>
+            </div>
+          ) : (
+            <Button size="sm" variant="secondary" className="shrink-0" loading={writeOff === "busy"} onClick={() => setWriteOff("confirm")}>
+              Write off
+            </Button>
+          )}
+        </div>
+      )}
 
       <div className="flex flex-col gap-3 sm:flex-row">
         <Input placeholder="Search by product or batch ID" value={search} onChange={(e) => setSearch(e.target.value)} className="sm:max-w-xs" />
@@ -458,7 +499,7 @@ export default function Inventory() {
                 </td>
                 <td className="px-4 py-3 text-muted">{formatDate(b.receivedDate)}</td>
                 <td className="px-4 py-3">
-                  <ExpiryCell date={b.expirationDate} />
+                  <ExpiryCell date={b.expirationDate} empty={!(b.quantityRemaining > 0)} />
                 </td>
                 <td className="px-4 py-3 text-right">
                   <div className="flex justify-end gap-2">

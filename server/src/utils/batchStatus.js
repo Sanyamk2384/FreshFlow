@@ -7,7 +7,21 @@
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export const BATCH_STATUSES = ["onShelf", "expired", "soldOut", "all"];
+export const BATCH_STATUSES = ["expiringSoon", "onShelf", "expired", "soldOut", "writtenOff", "all"];
+
+// How many selling days ahead a batch counts as "expiring soon", by shelf life:
+// a day's warning is enough for milk, a shampoo needs a month to be discounted.
+// Same groups as the AI service (AIModel/app/decisions.py GROUPS).
+export const WARNING_DAYS = [
+  { maxShelfLife: 3, days: 1 },
+  { maxShelfLife: 30, days: 3 },
+  { maxShelfLife: 365, days: 14 },
+  { maxShelfLife: Infinity, days: 30 },
+];
+export const warningDays = (shelfLife) => WARNING_DAYS.find((g) => shelfLife <= g.maxShelfLife).days;
+
+// Expired stock older than this is offered for a bulk write-off.
+export const WRITE_OFF_AFTER_DAYS = 7;
 
 // Expired batches younger than this still show up in the risk report as
 // "remove from shelf"; older ones are history (counted as waste only).
@@ -29,7 +43,9 @@ export const batchStatusFilter = (status, today = startOfToday()) => {
     case "expired":
       return { quantityRemaining: { $gt: 0 }, expirationDate: { $lte: today } };
     case "soldOut":
-      return { quantityRemaining: { $lte: 0 } };
+      return { quantityRemaining: { $lte: 0 }, writtenOffQuantity: { $not: { $gt: 0 } } };
+    case "writtenOff":
+      return { writtenOffQuantity: { $gt: 0 } };
     default:
       return {};
   }

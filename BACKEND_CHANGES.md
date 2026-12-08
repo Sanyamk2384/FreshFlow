@@ -203,3 +203,17 @@ New / Changed / Repeat tags are no longer shown.
 - **No CORS middleware on the FastAPI service (`AIModel/app/app.py`)** — not needed now since the frontend goes through the new Node proxy instead, but flagging in case anyone calls port 8000 directly later.
 - **`DiscountRiskReport.storeId` / `inventoryAnalysisReport.storeId` are stored as plain Strings while `PredictionReport.storeId` is an ObjectId.** Harmless in practice (nothing joins on it at the Mongo level) but worth knowing if store-filtering ever moves server-side.
 - **No dedicated "dashboard summary" endpoint.** The dashboard composes summary cards and the waste-avoided estimate client-side from `/riskReport/latestReport` + `/inventoryAnalysis/latest` instead of a new backend endpoint, to avoid adding another report shape under time pressure. Revisit if that composition gets unwieldy.
+
+## Expiring soon and write-offs
+
+- Batches have `writtenOffQuantity` / `writtenOffAt`. Writing off moves expired stock out of
+  `quantityRemaining`, so it leaves the shelf lists but still counts as waste (the AI service adds it
+  back in `load_expired_value` and in suggestion outcomes).
+- New batch statuses: `expiringSoon` (on the shelf and inside the product's warning window: 1 day for
+  shelf life up to 3 days, 3 days up to 30, 14 days up to a year, 30 days beyond) and `writtenOff`.
+  `soldOut` no longer includes written-off batches.
+- `POST /inventory/write-off-expired` writes off every batch that expired more than 7 days ago
+  (optional `storeId`).
+- Marking a "remove" suggestion Done writes off its batches; un-marking puts them back.
+- The inventory summary adds `counts.expiringSoon`, `counts.writtenOff`, `expiringSoon` (products,
+  selling value) and `expiredBeforeWriteOff`.

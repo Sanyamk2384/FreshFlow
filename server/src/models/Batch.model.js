@@ -31,6 +31,10 @@ const batchSchema = new mongoose.Schema(
     },
     expirationDate: { type: Date, required: true, index: true },
     receivedDate: { type: Date, required: true, index: true },
+    // Expired stock the owner took off the shelf: moved here from quantityRemaining,
+    // so it stays counted as waste but no longer shows as on the shelf.
+    writtenOffQuantity: { type: Number, default: 0, min: 0, validate: isValidQuantity },
+    writtenOffAt: { type: Date, default: null },
   },
   { timestamps: true },
 );

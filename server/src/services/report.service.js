@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import env from "../config/env.js";
 import { DailyReport } from "../models/DailyReport.model.js";
 import { Suggestion, USER_STATUSES } from "../models/Suggestion.model.js";
+import { restoreWrittenOff, writeOffBatches } from "./inventory.service.js";
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 const objectId = (value, label) => {
@@ -106,13 +107,32 @@ export const markSuggestion = async (ownerId, suggestionId, { status, note } = {
   if (status !== null && status !== undefined && !USER_STATUSES.includes(status)) {
     throw httpError(400, `Status must be one of: ${USER_STATUSES.join(", ")}, or empty to clear it`);
   }
+  const id = objectId(suggestionId, "suggestion ID");
+  const current = await Suggestion.findOne({ _id: id, owner: ownerId }).lean();
+  if (!current) throw httpError(404, "Suggestion not found");
+
   const update = { userStatus: status ?? null, userStatusAt: new Date() };
   if (note !== undefined) update.userNote = String(note).slice(0, 500);
-  const suggestion = await Suggestion.findOneAndUpdate(
-    { _id: objectId(suggestionId, "suggestion ID"), owner: ownerId },
+
+  // Done on "take this off the shelf" writes the expired batches off; un-marking
+  // puts them back.
+  if (current.type === "remove_expired") {
+    const done = status === "done";
+    if (done && !current.writtenOff?.length && current.productId) {
+      update.writtenOff = await writeOffBatches(ownerId, {
+        storeId: current.storeId,
+        productId: current.productId,
+        batchIds: current.details?.batches || [],
+      });
+    } else if (!done && current.writtenOff?.length) {
+      await restoreWrittenOff(ownerId, current.writtenOff);
+      update.writtenOff = [];
+    }
+  }
+
+  return Suggestion.findOneAndUpdate(
+    { _id: id, owner: ownerId },
     { $set: update },
     { new: true, projection: { userStatus: 1, userNote: 1, userStatusAt: 1, key: 1, title: 1 } },
   ).lean();
-  if (!suggestion) throw httpError(404, "Suggestion not found");
-  return suggestion;
 };

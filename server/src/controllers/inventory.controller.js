@@ -11,6 +11,7 @@ import {
   getBatches,
   getBatchIds,
   getInventorySummary,
+  writeOffOldExpired,
 } from "../services/inventory.service.js";
 
 export const uploadInventoryCsv = async (req, res) => {
@@ -97,6 +98,13 @@ export const getInventoryBatchIds = async (req, res) => {
   if (error) return res.status(400).json({ success: false, message: error });
   const result = await getBatchIds(req.user.id, filters);
   return res.status(200).json({ success: true, ...result });
+};
+
+export const writeOffExpiredStock = async (req, res) => {
+  const { filters, error } = readBatchFilters(req.query);
+  if (error) return res.status(400).json({ success: false, message: error });
+  const result = await writeOffOldExpired(req.user.id, { storeId: filters.storeId });
+  return res.status(200).json({ success: true, data: result });
 };
 
 export const getInventoryStatusSummary = async (req, res) => {

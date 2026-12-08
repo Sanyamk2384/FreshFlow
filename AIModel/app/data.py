@@ -138,15 +138,17 @@ async def load_shelf(db, owner: ObjectId, today):
 
 
 async def load_expired_value(db, owner: ObjectId, products: dict, since, until):
-    """Stock (at cost) of batches that expired with stock left in [since, until), by store."""
+    """Stock (at cost) of batches that expired with stock left in [since, until), by store.
+    Stock the owner has written off (taken off the shelf) still counts."""
     out = {}
     async for b in db["batches"].find(
-        {"owner": owner, "quantityRemaining": {"$gt": 0},
+        {"owner": owner, "$or": [{"quantityRemaining": {"$gt": 0}}, {"writtenOffQuantity": {"$gt": 0}}],
          "expirationDate": {"$gte": datetime(since.year, since.month, since.day),
                             "$lt": datetime(until.year, until.month, until.day)}},
-        {"productId": 1, "storeId": 1, "quantityRemaining": 1},
+        {"productId": 1, "storeId": 1, "quantityRemaining": 1, "writtenOffQuantity": 1},
     ):
         cost = products.get(str(b["productId"]), {}).get("cost", 0)
         sid = str(b["storeId"])
-        out[sid] = out.get(sid, 0.0) + float(b["quantityRemaining"]) * cost
+        left = float(b["quantityRemaining"]) + float(b.get("writtenOffQuantity") or 0)
+        out[sid] = out.get(sid, 0.0) + left * cost
     return out

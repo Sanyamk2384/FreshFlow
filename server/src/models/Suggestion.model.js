@@ -13,6 +13,8 @@ const suggestionSchema = new mongoose.Schema(
     type: { type: String },
     status: { type: String },
     userStatus: { type: String, enum: [...USER_STATUSES, null], default: null },
+    // batches written off when a "remove" suggestion was marked done: [{ batch, quantity }]
+    writtenOff: { type: Array, default: undefined },
     userNote: { type: String, trim: true, maxlength: 500 },
     userStatusAt: { type: Date },
   },

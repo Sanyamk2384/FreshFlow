@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   actionableBatchFilter,
   batchStatusFilter,
+  warningDays,
   daysUntilExpiry,
   RECENTLY_EXPIRED_DAYS,
   startOfToday,
@@ -29,7 +30,11 @@ test("status filters split stock by expiry", () => {
     quantityRemaining: { $gt: 0 },
     expirationDate: { $lte: today },
   });
-  assert.deepEqual(batchStatusFilter("soldOut", today), { quantityRemaining: { $lte: 0 } });
+  assert.deepEqual(batchStatusFilter("soldOut", today), {
+    quantityRemaining: { $lte: 0 },
+    writtenOffQuantity: { $not: { $gt: 0 } },
+  });
+  assert.deepEqual(batchStatusFilter("writtenOff", today), { writtenOffQuantity: { $gt: 0 } });
   assert.deepEqual(batchStatusFilter("all", today), {});
 });
 
@@ -39,4 +44,12 @@ test("risk report keeps only recently expired batches", () => {
     daysUntilExpiry(filter.expirationDate.$gte, today),
     -RECENTLY_EXPIRED_DAYS,
   );
+});
+
+test("expiring-soon warning depends on shelf life", () => {
+  assert.equal(warningDays(1), 1); // milk
+  assert.equal(warningDays(3), 1);
+  assert.equal(warningDays(7), 3); // paneer
+  assert.equal(warningDays(180), 14);
+  assert.equal(warningDays(730), 30); // shampoo
 });

@@ -699,7 +699,7 @@ async def _outcome(db, owner, sug, s, panel, products):
                                               "batchId": sug["batchId"]})
         if batch is None:
             return None
-        left = float(batch["quantityRemaining"])
+        left = float(batch["quantityRemaining"]) + float(batch.get("writtenOffQuantity") or 0)
         rows = _window(s, pid, sid, start, end)
         if kind == "discount":
             followed = bool(((rows["discount"] >= det.get("discount", 0) - 2) & (rows["qty"] > 0)).any()) if len(rows) else False

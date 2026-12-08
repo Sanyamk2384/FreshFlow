@@ -4,7 +4,13 @@ import { Product } from "../models/Product.model.js";
 import { Store } from "../models/Store.model.js";
 import { validateInventoryRow } from "../validations/inventoryValidator.js";
 import { parseQuantity } from "../utils/quantity.js";
-import { batchStatusFilter, startOfToday } from "../utils/batchStatus.js";
+import {
+  WARNING_DAYS,
+  WRITE_OFF_AFTER_DAYS,
+  addDays,
+  batchStatusFilter,
+  startOfToday,
+} from "../utils/batchStatus.js";
 
 const invalidRequest = (message) =>
   Object.assign(new Error(message), { status: 400 });
@@ -161,6 +167,26 @@ export const updateBatch = async (batchId, input, ownerId) => {
   return updatedBatch;
 };
 
+// On the shelf and inside its product's warning window (1 day for milk, a month
+// for shampoo: see WARNING_DAYS).
+export const expiringSoonFilter = async (ownerId, today = startOfToday()) => {
+  const products = await Product.find({ owner: ownerId }).select("shelfLife").lean();
+  const groups = WARNING_DAYS.map((g) => ({ days: g.days, ids: [] }));
+  for (const p of products) {
+    const i = WARNING_DAYS.findIndex((g) => (p.shelfLife || 1) <= g.maxShelfLife);
+    groups[i].ids.push(p._id);
+  }
+  return {
+    quantityRemaining: { $gt: 0 },
+    $or: groups
+      .filter((g) => g.ids.length)
+      .map((g) => ({ productId: { $in: g.ids }, expirationDate: { $gt: today, $lte: addDays(today, g.days) } })),
+  };
+};
+
+const statusFilter = (ownerId, status) =>
+  status === "expiringSoon" ? expiringSoonFilter(ownerId) : batchStatusFilter(status);
+
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // Builds the batch query for the list filters. storeId/productId must already
@@ -169,10 +195,11 @@ export const buildBatchQuery = async (
   ownerId,
   { storeId, productId, status = "all", search, category } = {},
 ) => {
-  const query = { owner: ownerId, ...batchStatusFilter(status) };
+  const { $or: soon, ...filter } = await statusFilter(ownerId, status);
+  const query = { owner: ownerId, ...filter };
   if (storeId) query.storeId = storeId;
 
-  const and = [];
+  const and = soon ? [{ $or: soon }] : [];
   if (productId) and.push({ productId });
   if (category) {
     const ids = await Product.find({ owner: ownerId, category }).distinct("_id");
@@ -232,15 +259,17 @@ export const getBatchIds = async (ownerId, filters = {}) => {
 export const getInventorySummary = async (ownerId, { storeId } = {}) => {
   const owner = new mongoose.Types.ObjectId(String(ownerId));
   const base = { owner, ...(storeId && { storeId: new mongoose.Types.ObjectId(String(storeId)) }) };
-  const count = (status) => Batch.countDocuments({ ...base, ...batchStatusFilter(status) });
+  const count = async (status) => Batch.countDocuments({ ...base, ...(await statusFilter(owner, status)) });
 
   // Batches whose expiry date fell in the last 30 days: how much of them sold in time.
   const today = startOfToday();
   const monthAgo = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000);
-  const [onShelf, expired, soldOut, all, wasteByProduct, stockByProduct, recentlyDue] = await Promise.all([
+  const soonFilter = await expiringSoonFilter(owner, today);
+  const [onShelf, expired, soldOut, writtenOff, all, wasteByProduct, stockByProduct, recentlyDue, soonByProduct, oldExpired] = await Promise.all([
     count("onShelf"),
     count("expired"),
     count("soldOut"),
+    count("writtenOff"),
     count("all"),
     Batch.aggregate([
       { $match: { ...base, ...batchStatusFilter("expired") } },
@@ -252,12 +281,24 @@ export const getInventorySummary = async (ownerId, { storeId } = {}) => {
     ]),
     Batch.aggregate([
       { $match: { ...base, expirationDate: { $gt: monthAgo, $lte: today } } },
-      { $group: { _id: null, received: { $sum: "$initialQuantity" }, left: { $sum: "$quantityRemaining" }, batches: { $sum: 1 } } },
+      {
+        $group: {
+          _id: null,
+          received: { $sum: "$initialQuantity" },
+          left: { $sum: { $add: ["$quantityRemaining", { $ifNull: ["$writtenOffQuantity", 0] }] } },
+          batches: { $sum: 1 },
+        },
+      },
     ]),
+    Batch.aggregate([
+      { $match: { ...base, ...soonFilter } },
+      { $group: { _id: "$productId", qty: { $sum: "$quantityRemaining" }, batches: { $sum: 1 } } },
+    ]),
+    Batch.countDocuments({ ...base, ...writeOffFilter(today) }),
   ]);
   const due = recentlyDue[0];
 
-  const productIds = [...wasteByProduct, ...stockByProduct].map((row) => row._id);
+  const productIds = [...wasteByProduct, ...stockByProduct, ...soonByProduct].map((row) => row._id);
   const products = await Product.find({ owner, _id: { $in: productIds } })
     .select("costPrice sellingPrice")
     .lean();
@@ -266,7 +307,17 @@ export const getInventorySummary = async (ownerId, { storeId } = {}) => {
     Math.round(rows.reduce((sum, row) => sum + row.qty * (priceOf.get(String(row._id))?.[field] || 0), 0));
 
   return {
-    counts: { onShelf, expired, soldOut, all },
+    counts: {
+      expiringSoon: soonByProduct.reduce((n, row) => n + row.batches, 0),
+      onShelf,
+      expired,
+      soldOut,
+      writtenOff,
+      all,
+    },
+    expiringSoon: { products: soonByProduct.length, sellingValue: value(soonByProduct, "sellingPrice") },
+    // expired stock old enough for the bulk write-off
+    expiredBeforeWriteOff: { batches: oldExpired, days: WRITE_OFF_AFTER_DAYS },
     expiredStock: {
       products: wasteByProduct.length,
       costValue: value(wasteByProduct, "costPrice"),
@@ -282,4 +333,64 @@ export const getInventorySummary = async (ownerId, { storeId } = {}) => {
       sellingValue: value(stockByProduct, "sellingPrice"),
     },
   };
+};
+
+// ------------------------------------------------------------- write-offs
+// Taking expired stock off the shelf moves it from quantityRemaining to
+// writtenOffQuantity: it stays counted as waste, and no longer shows as stock.
+
+const writeOffFilter = (today = startOfToday()) => ({
+  quantityRemaining: { $gt: 0 },
+  expirationDate: { $lte: addDays(today, -WRITE_OFF_AFTER_DAYS) },
+});
+
+const writeOffUpdate = (now) => [
+  {
+    $set: {
+      writtenOffQuantity: { $round: [{ $add: [{ $ifNull: ["$writtenOffQuantity", 0] }, "$quantityRemaining"] }, 3] },
+      quantityRemaining: 0,
+      writtenOffAt: now,
+    },
+  },
+];
+
+// Every batch that expired more than WRITE_OFF_AFTER_DAYS ago and still has stock.
+export const writeOffOldExpired = async (ownerId, { storeId } = {}) => {
+  const owner = new mongoose.Types.ObjectId(String(ownerId));
+  const filter = { owner, ...writeOffFilter(), ...(storeId && { storeId: new mongoose.Types.ObjectId(String(storeId)) }) };
+  const result = await Batch.updateMany(filter, writeOffUpdate(new Date()), { updatePipeline: true });
+  return { batches: result.modifiedCount };
+};
+
+// The expired batches of one "remove" suggestion. Returns what was written off,
+// so it can be put back if the owner un-marks it.
+export const writeOffBatches = async (ownerId, { storeId, productId, batchIds }) => {
+  const filter = {
+    owner: ownerId,
+    storeId,
+    productId,
+    batchId: { $in: batchIds },
+    quantityRemaining: { $gt: 0 },
+    expirationDate: { $lte: startOfToday() },
+  };
+  const batches = await Batch.find(filter).select("_id quantityRemaining").lean();
+  if (!batches.length) return [];
+  await Batch.updateMany({ _id: { $in: batches.map((b) => b._id) } }, writeOffUpdate(new Date()), {
+    updatePipeline: true,
+  });
+  return batches.map((b) => ({ batch: b._id, quantity: b.quantityRemaining }));
+};
+
+export const restoreWrittenOff = async (ownerId, entries = []) => {
+  for (const { batch, quantity } of entries) {
+    await Batch.updateOne({ _id: batch, owner: ownerId, writtenOffQuantity: { $gte: quantity } }, [
+      {
+        $set: {
+          quantityRemaining: { $round: [{ $add: ["$quantityRemaining", quantity] }, 3] },
+          writtenOffQuantity: { $round: [{ $subtract: ["$writtenOffQuantity", quantity] }, 3] },
+        },
+      },
+      { $set: { writtenOffAt: { $cond: [{ $gt: ["$writtenOffQuantity", 0] }, "$writtenOffAt", null] } } },
+    ], { updatePipeline: true });
+  }
 };
