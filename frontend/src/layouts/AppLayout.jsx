@@ -11,10 +11,12 @@ import {
   IconLogout,
   IconMenu,
   IconClose,
+  IconReport,
 } from "../components/icons.jsx";
 
 const NAV_ITEMS = [
   { to: "/", label: "Dashboard", icon: IconGrid, end: true },
+  { to: "/reports", label: "Daily report", icon: IconReport },
   { to: "/upload", label: "Upload data", icon: IconUpload },
   { to: "/inventory", label: "Inventory batches", icon: IconLayers },
   { to: "/products", label: "Products", icon: IconBox },

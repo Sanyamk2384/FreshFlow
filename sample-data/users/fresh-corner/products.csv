@@ -1,0 +1,71 @@
+sku,name,category,cost_price,selling_price,unit,shelf_life,barcode
+BAK-002,"Brown Bread 400g","Bakery",40,50,pcs,4,8900001008147
+BAK-003,"Multigrain Bread 400g","Bakery",48,60,pcs,4,8900001008512
+BAK-004,"Pav 6pc","Bakery",20,25,pcs,3,8900001008888
+BAK-005,"Burger Buns 4pc","Bakery",28,35,pcs,3,8900001009250
+BAK-006,"Milk Rusk 300g","Bakery",45,55,pcs,90,8900001009625
+BAK-007,"Fruit Cake 250g","Bakery",75,95,pcs,20,8900001009991
+BAK-008,"Chocolate Muffins 2pc","Bakery",40,55,pcs,7,8900001010362
+BAK-009,"Butter Croissant","Bakery",35,50,pcs,3,8900001010737
+BAK-010,"Garlic Bread 200g","Bakery",45,60,pcs,5,8900001011109
+BAK-011,"Atta Cookies 250g","Bakery",60,80,pcs,30,8900001011475
+BAK-012,"Plum Cake 500g","Bakery",180,250,pcs,30,8900001011840
+BAK-013,"Kulcha 4pc","Bakery",28,35,pcs,3,8900001012212
+BEV-003,"Lemon Soda 750ml","Beverages",32,40,pcs,180,8900001053659
+BEV-015,"Rose Sharbat 750ml","Beverages",130,165,pcs,365,8900001058098
+BEV-022,"Tonic Water 300ml","Beverages",45,60,pcs,270,8900001060688
+BRK-004,"Masala Oats 39g","Breakfast & Spreads",12,15,pcs,270,8900001062538
+BRK-010,"Chocolate Spread 350g","Breakfast & Spreads",290,350,pcs,365,8900001064754
+DAI-002,"Toned Milk 1L","Dairy",52,56,pcs,2,8900001000370
+DAI-004,"Full Cream Milk 1L","Dairy",62,68,pcs,2,8900001001117
+DAI-011,"Salted Butter 500g","Dairy",245,285,pcs,120,8900001003708
+DAI-012,"Cheese Slices 200g","Dairy",118,140,pcs,90,8900001004071
+DAI-013,"Mozzarella Block 200g","Dairy",115,135,pcs,90,8900001004446
+DAI-015,"Pure Cow Ghee 1L","Dairy",600,690,pcs,270,8900001005184
+DAI-017,"Masala Chaas 500ml","Dairy",24,30,pcs,5,8900001005924
+DAI-020,"Greek Yogurt Cup 100g","Dairy",38,50,pcs,15,8900001007034
+DAI-021,"Mishti Doi 85g","Dairy",18,25,pcs,7,8900001007409
+EGM-003,"Farm Eggs Tray 30pc","Eggs & Meat",180,220,pcs,18,8900001026271
+EGM-004,"Brown Eggs 6pc","Eggs & Meat",60,78,pcs,18,8900001026646
+EGM-006,"Chicken Boneless","Eggs & Meat",290,380,kg,2,2000000000756
+EGM-007,"Mutton Curry Cut","Eggs & Meat",650,800,kg,2,2000000000763
+EGM-008,"Rohu Fish","Eggs & Meat",220,300,kg,2,2000000000770
+EGM-011,"Chicken Seekh Kebab 250g","Eggs & Meat",150,199,pcs,45,8900001029234
+FNV-002,"Onion","Fruits & Vegetables",25,38,kg,30,2000000000367
+FNV-003,"Potato","Fruits & Vegetables",18,28,kg,30,2000000000374
+FNV-004,"Banana (dozen)","Fruits & Vegetables",40,60,pcs,5,8900001013691
+FNV-005,"Apple Shimla","Fruits & Vegetables",120,170,kg,21,2000000000398
+FNV-006,"Orange Nagpur","Fruits & Vegetables",55,80,kg,10,2000000000404
+FNV-007,"Mango Dasheri","Fruits & Vegetables",70,110,kg,6,2000000000411
+FNV-009,"Papaya","Fruits & Vegetables",30,45,kg,5,2000000000435
+FNV-012,"Guava","Fruits & Vegetables",45,70,kg,5,2000000000466
+FNV-013,"Spinach (bunch)","Fruits & Vegetables",15,25,pcs,2,8900001017026
+FNV-015,"Mint (bunch)","Fruits & Vegetables",8,15,pcs,3,8900001017767
+FNV-016,"Cauliflower","Fruits & Vegetables",25,40,kg,5,2000000000503
+FNV-017,"Cabbage","Fruits & Vegetables",18,30,kg,10,2000000000510
+FNV-018,"Carrot","Fruits & Vegetables",25,40,kg,10,2000000000527
+FNV-019,"Cucumber","Fruits & Vegetables",25,40,kg,6,2000000000534
+FNV-020,"Capsicum Green","Fruits & Vegetables",50,80,kg,7,2000000000541
+FNV-023,"Bottle Gourd (Lauki)","Fruits & Vegetables",20,35,kg,6,2000000000572
+FNV-024,"Green Peas","Fruits & Vegetables",40,60,kg,4,2000000000589
+FNV-025,"Lemon","Fruits & Vegetables",70,110,kg,14,2000000000596
+FNV-026,"Ginger","Fruits & Vegetables",90,140,kg,21,2000000000602
+FNV-027,"Garlic","Fruits & Vegetables",120,180,kg,30,2000000000619
+FNV-029,"Button Mushroom 200g","Fruits & Vegetables",35,50,pcs,3,8900001022945
+FNV-030,"Sweet Corn (cob)","Fruits & Vegetables",15,25,pcs,4,8900001023317
+FNV-031,"Beetroot","Fruits & Vegetables",30,45,kg,14,2000000000657
+FNV-033,"Litchi","Fruits & Vegetables",120,180,kg,3,2000000000671
+FNV-034,"Sweet Potato","Fruits & Vegetables",35,55,kg,21,2000000000688
+FNV-035,"Tender Coconut","Fruits & Vegetables",40,60,pcs,7,8900001025168
+FRZ-006,"Ready-to-eat Paneer Butter Masala 300g","Frozen & Instant",110,140,pcs,365,8900001068820
+FRZ-008,"Frozen French Fries 400g","Frozen & Instant",95,120,pcs,270,8900001069568
+HHC-007,"Toilet Cleaner 500ml","Household Cleaning",85,105,pcs,730,8900001089177
+HHC-013,"Air Freshener Spray","Household Cleaning",150,185,pcs,1095,8900001091392
+SNK-017,"Butter Popcorn 90g","Snacks & Biscuits",30,40,pcs,180,8900001047733
+SNK-025,"Almonds 250g","Snacks & Biscuits",230,290,pcs,270,8900001050696
+STP-002,"Whole Wheat Atta 10kg","Staples",420,490,pcs,90,8900001029975
+STP-013,"Sugar 5kg","Staples",205,235,pcs,365,8900001034047
+STP-014,"Iodised Salt 1kg","Staples",22,28,pcs,730,8900001034412
+STP-017,"Sunflower Oil 5L","Staples",680,790,pcs,270,8900001035525
+STP-018,"Groundnut Oil 1L","Staples",180,210,pcs,270,8900001035891
+STP-033,"Rock Salt 1kg","Staples",35,45,pcs,730,8900001041441

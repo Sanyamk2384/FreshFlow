@@ -6,6 +6,7 @@ import AuthLayout from "./layouts/AuthLayout.jsx";
 import Login from "./pages/Login.jsx";
 import Register from "./pages/Register.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
+import Reports from "./pages/Reports.jsx";
 import UploadCsv from "./pages/UploadCsv.jsx";
 import Products from "./pages/Products.jsx";
 import Inventory from "./pages/Inventory.jsx";
@@ -39,6 +40,7 @@ export default function App() {
           <Route element={<ProtectedRoute />}>
             <Route element={<AppLayout />}>
               <Route path="/" element={<Dashboard />} />
+              <Route path="/reports" element={<Reports />} />
               <Route path="/upload" element={<UploadCsv />} />
               <Route path="/products" element={<Products />} />
               <Route path="/inventory" element={<Inventory />} />

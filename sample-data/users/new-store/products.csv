@@ -1,0 +1,81 @@
+sku,name,category,cost_price,selling_price,unit,shelf_life,barcode
+BAB-007,"Baby Lotion 200ml","Baby Care",170,210,pcs,730,8900001085841
+BAB-008,"Baby Soap 75g","Baby Care",50,62,pcs,1095,8900001086213
+BAK-002,"Brown Bread 400g","Bakery",40,50,pcs,4,8900001008147
+BAK-004,"Pav 6pc","Bakery",20,25,pcs,3,8900001008888
+BAK-008,"Chocolate Muffins 2pc","Bakery",40,55,pcs,7,8900001010362
+BAK-009,"Butter Croissant","Bakery",35,50,pcs,3,8900001010737
+BAK-010,"Garlic Bread 200g","Bakery",45,60,pcs,5,8900001011109
+BEV-003,"Lemon Soda 750ml","Beverages",32,40,pcs,180,8900001053659
+BEV-011,"Coconut Water 200ml","Beverages",40,50,pcs,180,8900001056612
+BEV-013,"Orange Juice 1L","Beverages",100,125,pcs,180,8900001057350
+BEV-015,"Rose Sharbat 750ml","Beverages",130,165,pcs,365,8900001058098
+BEV-016,"Malt Health Drink 500g","Beverages",230,275,pcs,365,8900001058463
+BEV-021,"Glucose Drink Powder 500g","Beverages",95,120,pcs,540,8900001060312
+BRK-008,"Tomato Ketchup 1kg","Breakfast & Spreads",115,140,pcs,365,8900001064013
+BRK-010,"Chocolate Spread 350g","Breakfast & Spreads",290,350,pcs,365,8900001064754
+BRK-012,"Mixed Pickle 500g","Breakfast & Spreads",100,130,pcs,365,8900001065492
+BRK-014,"Chocos Cereal 375g","Breakfast & Spreads",170,210,pcs,270,8900001066239
+DAI-001,"Toned Milk 500ml","Dairy",26,28,pcs,2,8900001000004
+DAI-004,"Full Cream Milk 1L","Dairy",62,68,pcs,2,8900001001117
+DAI-013,"Mozzarella Block 200g","Dairy",115,135,pcs,90,8900001004446
+DAI-014,"Pure Cow Ghee 500ml","Dairy",310,360,pcs,270,8900001004811
+DAI-015,"Pure Cow Ghee 1L","Dairy",600,690,pcs,270,8900001005184
+DAI-017,"Masala Chaas 500ml","Dairy",24,30,pcs,5,8900001005924
+EGM-003,"Farm Eggs Tray 30pc","Eggs & Meat",180,220,pcs,18,8900001026271
+EGM-004,"Brown Eggs 6pc","Eggs & Meat",60,78,pcs,18,8900001026646
+EGM-006,"Chicken Boneless","Eggs & Meat",290,380,kg,2,2000000000756
+EGM-007,"Mutton Curry Cut","Eggs & Meat",650,800,kg,2,2000000000763
+EGM-009,"Prawns Medium","Eggs & Meat",480,620,kg,2,2000000000787
+EGM-011,"Chicken Seekh Kebab 250g","Eggs & Meat",150,199,pcs,45,8900001029234
+FNV-008,"Green Grapes","Fruits & Vegetables",70,100,kg,5,2000000000428
+FNV-009,"Papaya","Fruits & Vegetables",30,45,kg,5,2000000000435
+FNV-011,"Pomegranate","Fruits & Vegetables",120,170,kg,14,2000000000459
+FNV-014,"Coriander (bunch)","Fruits & Vegetables",8,15,pcs,3,8900001017392
+FNV-018,"Carrot","Fruits & Vegetables",25,40,kg,10,2000000000527
+FNV-026,"Ginger","Fruits & Vegetables",90,140,kg,21,2000000000602
+FNV-028,"Green Chilli","Fruits & Vegetables",50,80,kg,7,2000000000626
+FNV-029,"Button Mushroom 200g","Fruits & Vegetables",35,50,pcs,3,8900001022945
+FNV-031,"Beetroot","Fruits & Vegetables",30,45,kg,14,2000000000657
+FNV-033,"Litchi","Fruits & Vegetables",120,180,kg,3,2000000000671
+FNV-035,"Tender Coconut","Fruits & Vegetables",40,60,pcs,7,8900001025168
+FRZ-004,"Penne Pasta 500g","Frozen & Instant",80,99,pcs,365,8900001068080
+FRZ-007,"Frozen Green Peas 500g","Frozen & Instant",75,95,pcs,270,8900001069193
+FRZ-011,"Vanilla Ice Cream 1L","Frozen & Instant",160,210,pcs,180,8900001070670
+FRZ-014,"Kulfi Stick","Frozen & Instant",18,25,pcs,180,8900001071783
+FRZ-016,"Tomato Soup Pack 50g","Frozen & Instant",45,55,pcs,365,8900001072520
+FRZ-017,"Roasted Vermicelli 400g","Frozen & Instant",38,48,pcs,270,8900001072896
+FRZ-019,"Macaroni 500g","Frozen & Instant",60,75,pcs,365,8900001073633
+FRZ-020,"Frozen Aloo Tikki 400g","Frozen & Instant",90,115,pcs,270,8900001074005
+HHC-006,"Floor Cleaner 1L","Household Cleaning",170,205,pcs,730,8900001088804
+HHC-012,"Fabric Conditioner 860ml","Household Cleaning",190,230,pcs,730,8900001091026
+HHC-013,"Air Freshener Spray","Household Cleaning",150,185,pcs,1095,8900001091392
+HHC-014,"Incense Sticks 100g","Household Cleaning",45,60,pcs,730,8900001091767
+HHC-018,"Garbage Bags 30pc","Household Cleaning",75,95,pcs,1095,8900001093242
+OTC-001,"Paracetamol 500mg 15 tabs","Health & OTC",25,32,pcs,730,8900001093617
+OTC-007,"Adhesive Bandages 20pc","Health & OTC",40,50,pcs,1095,8900001095833
+OTC-009,"Vapour Rub 50ml","Health & OTC",120,150,pcs,1095,8900001096571
+OTC-010,"Digestive Churan Tablets","Health & OTC",25,35,pcs,730,8900001096946
+PER-005,"Anti-dandruff Shampoo 180ml","Personal Care",160,199,pcs,1095,8900001075859
+PER-006,"Herbal Shampoo 340ml","Personal Care",230,285,pcs,1095,8900001076221
+PER-008,"Hair Conditioner 180ml","Personal Care",170,210,pcs,1095,8900001076962
+PER-016,"Prickly Heat Powder 150g","Personal Care",95,120,pcs,1095,8900001079925
+PER-020,"Lip Balm 4.5g","Personal Care",80,99,pcs,730,8900001081409
+PER-022,"Mouthwash 250ml","Personal Care",120,150,pcs,730,8900001082147
+PER-024,"Talcum Powder 300g","Personal Care",160,199,pcs,1095,8900001082888
+SNK-001,"Glucose Biscuits 250g","Snacks & Biscuits",22,25,pcs,180,8900001041816
+SNK-002,"Cream Biscuits 120g","Snacks & Biscuits",25,30,pcs,180,8900001042189
+SNK-009,"Aloo Bhujia 400g","Snacks & Biscuits",85,105,pcs,120,8900001044770
+SNK-010,"Navratan Mixture 400g","Snacks & Biscuits",85,105,pcs,120,8900001045142
+SNK-026,"Cashews 250g","Snacks & Biscuits",260,330,pcs,270,8900001051068
+STP-001,"Whole Wheat Atta 5kg","Staples",215,255,pcs,90,8900001029609
+STP-003,"Basmati Rice 1kg","Staples",110,140,pcs,540,8900001030346
+STP-006,"Toor Dal 1kg","Staples",150,180,pcs,270,8900001031459
+STP-011,"Kabuli Chana 1kg","Staples",140,170,pcs,365,8900001033309
+STP-014,"Iodised Salt 1kg","Staples",22,28,pcs,730,8900001034412
+STP-015,"Mustard Oil 1L","Staples",160,185,pcs,270,8900001034788
+STP-016,"Sunflower Oil 1L","Staples",140,165,pcs,270,8900001035150
+STP-018,"Groundnut Oil 1L","Staples",180,210,pcs,270,8900001035891
+STP-022,"Maida 500g","Staples",25,32,pcs,180,8900001037376
+STP-023,"Jaggery 1kg","Staples",60,75,pcs,240,8900001037741
+STP-027,"Turmeric Powder 200g","Staples",48,60,pcs,365,8900001039226

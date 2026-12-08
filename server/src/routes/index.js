@@ -10,6 +10,7 @@ import predictionRouter from "./prediction.route.js";
 import uploadRouter from "./upload.route.js";
 import bulkDeleteRouter from "./bulkDelete.route.js";
 import columnMappingRouter from "./columnMapping.route.js";
+import reportsRouter from "./report.route.js";
 import { requireAuth } from "../middlewares/auth.middleware.js";
 
 const router = Router();
@@ -26,5 +27,6 @@ router.use("/predict", requireAuth, predictionRouter);
 router.use("/uploads", requireAuth, uploadRouter);
 router.use("/bulk-delete", requireAuth, bulkDeleteRouter);
 router.use("/column-mappings", requireAuth, columnMappingRouter);
+router.use("/reports", requireAuth, reportsRouter);
 
 export default router;

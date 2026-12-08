@@ -3,59 +3,365 @@
   "festivals": [
     {
       "name": "Diwali",
-      "dates": ["2025-10-20", "2026-11-08", "2027-10-29", "2028-10-17"],
+      "dates": [
+        "2025-10-20",
+        "2026-11-08",
+        "2027-10-29",
+        "2028-10-17"
+      ],
       "before": 14,
       "after": 1,
-      "effects": { "sweets": 3.5, "dryfruit": 3.0, "puja": 3.0, "cleaning": 1.8, "snacks": 1.7, "ghee": 1.8, "baking": 1.5, "beverage": 1.3, "chocolate": 1.8 }
+      "effects": {
+        "sweets": 3.5,
+        "dryfruit": 3.0,
+        "puja": 3.0,
+        "cleaning": 1.8,
+        "snacks": 1.7,
+        "ghee": 1.8,
+        "baking": 1.5,
+        "beverage": 1.3,
+        "chocolate": 1.8
+      }
     },
     {
       "name": "Dussehra / Navratri",
-      "dates": ["2025-10-02", "2026-10-20", "2027-10-09", "2028-09-27"],
+      "dates": [
+        "2025-10-02",
+        "2026-10-20",
+        "2027-10-09",
+        "2028-09-27"
+      ],
       "before": 9,
       "after": 0,
-      "effects": { "fruit": 1.5, "puja": 2.0, "fasting": 2.5, "meat": 0.45, "egg": 0.6 }
+      "effects": {
+        "fruit": 1.5,
+        "puja": 2.0,
+        "fasting": 2.5,
+        "meat": 0.45,
+        "egg": 0.6
+      }
     },
     {
       "name": "Holi",
-      "dates": ["2025-03-14", "2026-03-04", "2027-03-22", "2028-03-11"],
+      "dates": [
+        "2025-03-14",
+        "2026-03-04",
+        "2027-03-22",
+        "2028-03-11"
+      ],
       "before": 5,
       "after": 0,
-      "effects": { "sweets": 2.2, "snacks": 1.8, "beverage": 1.6, "milk": 1.4, "dryfruit": 1.5 }
+      "effects": {
+        "sweets": 2.2,
+        "snacks": 1.8,
+        "beverage": 1.6,
+        "milk": 1.4,
+        "dryfruit": 1.5
+      }
     },
     {
       "name": "Eid al-Fitr",
-      "dates": ["2025-03-31", "2026-03-20", "2027-03-10", "2028-02-27"],
+      "dates": [
+        "2025-03-31",
+        "2026-03-20",
+        "2027-03-10",
+        "2028-02-27"
+      ],
       "before": 4,
       "after": 1,
-      "effects": { "vermicelli": 4.0, "meat": 2.2, "milk": 1.5, "dryfruit": 2.0, "sweets": 1.6 }
+      "effects": {
+        "vermicelli": 4.0,
+        "meat": 2.2,
+        "milk": 1.5,
+        "dryfruit": 2.0,
+        "sweets": 1.6
+      }
     },
     {
       "name": "Raksha Bandhan",
-      "dates": ["2025-08-09", "2026-08-28", "2027-08-17", "2028-08-05"],
+      "dates": [
+        "2025-08-09",
+        "2026-08-28",
+        "2027-08-17",
+        "2028-08-05"
+      ],
       "before": 4,
       "after": 0,
-      "effects": { "sweets": 3.0, "chocolate": 2.5, "dryfruit": 2.0 }
+      "effects": {
+        "sweets": 3.0,
+        "chocolate": 2.5,
+        "dryfruit": 2.0
+      }
     },
     {
       "name": "Ganesh Chaturthi",
-      "dates": ["2025-08-27", "2026-09-14", "2027-09-04", "2028-08-23"],
+      "dates": [
+        "2025-08-27",
+        "2026-09-14",
+        "2027-09-04",
+        "2028-08-23"
+      ],
       "before": 3,
       "after": 2,
-      "effects": { "sweets": 2.0, "puja": 2.5, "fruit": 1.3 }
+      "effects": {
+        "sweets": 2.0,
+        "puja": 2.5,
+        "fruit": 1.3
+      }
     },
     {
       "name": "Christmas",
-      "dates": ["2025-12-25", "2026-12-25", "2027-12-25", "2028-12-25"],
+      "dates": [
+        "2025-12-25",
+        "2026-12-25",
+        "2027-12-25",
+        "2028-12-25"
+      ],
       "before": 4,
       "after": 0,
-      "effects": { "cake": 3.5, "chocolate": 1.6, "baking": 1.5, "beverage": 1.3 }
+      "effects": {
+        "cake": 3.5,
+        "chocolate": 1.6,
+        "baking": 1.5,
+        "beverage": 1.3
+      }
     },
     {
       "name": "New Year's Eve",
-      "dates": ["2025-12-31", "2026-12-31", "2027-12-31", "2028-12-31"],
+      "dates": [
+        "2025-12-31",
+        "2026-12-31",
+        "2027-12-31",
+        "2028-12-31"
+      ],
       "before": 2,
       "after": 0,
-      "effects": { "beverage": 1.8, "snacks": 1.8, "cake": 2.0, "meat": 1.6, "frozen": 1.4 }
+      "effects": {
+        "beverage": 1.8,
+        "snacks": 1.8,
+        "cake": 2.0,
+        "meat": 1.6,
+        "frozen": 1.4
+      }
     }
-  ]
+  ],
+  "_tags": "Until a product has been through a festival in the uploaded sales, its forecast uses the festival's typical effect for its tags. A product's tags come from words in its name (tagKeywords, whole words, any case) and from its category (tagCategories).",
+  "tagKeywords": {
+    "sweets": [
+      "sugar",
+      "jaggery",
+      "gur",
+      "besan",
+      "suji",
+      "rava",
+      "sooji",
+      "maida",
+      "mithai",
+      "ladoo",
+      "laddu",
+      "barfi",
+      "burfi",
+      "katli",
+      "halwa",
+      "gulab",
+      "jamun",
+      "rasgulla",
+      "soan",
+      "papdi",
+      "peda",
+      "mishti",
+      "kheer",
+      "sewai",
+      "seviyan"
+    ],
+    "dryfruit": [
+      "almond",
+      "almonds",
+      "badam",
+      "cashew",
+      "cashews",
+      "kaju",
+      "raisin",
+      "raisins",
+      "kishmish",
+      "pista",
+      "pistachio",
+      "walnut",
+      "walnuts",
+      "akhrot",
+      "dates",
+      "khajoor",
+      "anjeer",
+      "fig",
+      "dry fruit",
+      "dryfruit"
+    ],
+    "puja": [
+      "incense",
+      "agarbatti",
+      "camphor",
+      "kapur",
+      "diya",
+      "puja",
+      "pooja",
+      "dhoop",
+      "kumkum",
+      "roli",
+      "tender coconut"
+    ],
+    "cleaning": [
+      "detergent",
+      "dishwash",
+      "floor cleaner",
+      "toilet cleaner",
+      "glass cleaner",
+      "phenyl",
+      "cleaner",
+      "fabric conditioner",
+      "air freshener",
+      "garbage bags",
+      "bleach",
+      "scrubber",
+      "mop"
+    ],
+    "snacks": [
+      "chips",
+      "namkeen",
+      "bhujia",
+      "mixture",
+      "popcorn",
+      "makhana",
+      "peanuts",
+      "nachos",
+      "nacho",
+      "farsan",
+      "chakli",
+      "mathri",
+      "ketchup",
+      "chutney"
+    ],
+    "ghee": [
+      "ghee"
+    ],
+    "baking": [
+      "butter",
+      "fresh cream",
+      "maida",
+      "baking",
+      "yeast",
+      "cocoa",
+      "eggs",
+      "sugar",
+      "raisins"
+    ],
+    "beverage": [
+      "cola",
+      "soda",
+      "juice",
+      "drink",
+      "sharbat",
+      "lassi",
+      "chaas",
+      "tonic",
+      "iced tea",
+      "cold coffee",
+      "coconut water",
+      "packaged water",
+      "mineral water",
+      "energy drink"
+    ],
+    "chocolate": [
+      "chocolate",
+      "choco",
+      "cocoa",
+      "wafer",
+      "cookies",
+      "cream biscuits",
+      "gift box"
+    ],
+    "cake": [
+      "cake",
+      "muffin",
+      "muffins",
+      "pastry",
+      "brownie"
+    ],
+    "fruit": [
+      "banana",
+      "apple",
+      "orange",
+      "mango",
+      "grapes",
+      "papaya",
+      "watermelon",
+      "pomegranate",
+      "guava",
+      "mosambi",
+      "sweet lime",
+      "litchi",
+      "pineapple",
+      "chikoo",
+      "pear"
+    ],
+    "fasting": [
+      "paneer",
+      "sabudana",
+      "kuttu",
+      "singhara",
+      "rajgira",
+      "rock salt",
+      "sendha",
+      "makhana",
+      "peanuts",
+      "sweet potato",
+      "shakarkandi",
+      "potato",
+      "lauki",
+      "bottle gourd",
+      "banana chips",
+      "banana"
+    ],
+    "meat": [
+      "chicken",
+      "mutton",
+      "fish",
+      "prawn",
+      "prawns",
+      "rohu",
+      "lamb",
+      "sausage",
+      "sausages",
+      "kebab",
+      "nuggets",
+      "keema"
+    ],
+    "egg": [
+      "egg",
+      "eggs"
+    ],
+    "milk": [
+      "milk"
+    ],
+    "vermicelli": [
+      "vermicelli",
+      "sewai",
+      "seviyan"
+    ],
+    "frozen": [
+      "frozen",
+      "ice cream",
+      "kulfi",
+      "cone",
+      "momos",
+      "nuggets",
+      "sausages",
+      "kebab",
+      "french fries"
+    ]
+  },
+  "tagCategories": {
+    "Household Cleaning": [
+      "cleaning"
+    ]
+  }
 }

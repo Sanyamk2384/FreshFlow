@@ -1,17 +1,19 @@
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Literal, Optional
 
 import numpy as np
 import pandas as pd
 from bson import ObjectId
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from .database import get_database
+from .data import load_sales_data as _load
 from .forecasting import run
+from . import daily_report, pdf_report
 
-app = FastAPI(title="FreshFlow demand forecast", version="3.0")
+app = FastAPI(title="FreshFlow demand forecast and daily report", version="4.0")
 
 MODEL_NAME = "global_gbm"
 
@@ -33,63 +35,6 @@ def _object_id(value: Optional[str], label: str) -> Optional[ObjectId]:
         return ObjectId(value)
     except Exception:
         raise HTTPException(status_code=400, detail=f"Invalid {label} format.")
-
-
-async def _load(db, owner: ObjectId):
-    """Daily sales per product-store, every batch, and product details for one account.
-    The whole account is used for training even when one store is asked for:
-    a model that sees every store learns more."""
-    daily = await db["sales"].aggregate([
-        {"$match": {"owner": owner}},
-        {"$group": {
-            "_id": {"p": "$productId", "s": "$storeId",
-                    "d": {"$dateTrunc": {"date": "$date", "unit": "day"}}},
-            "qty": {"$sum": "$quantitySold"},
-            "revenue": {"$sum": "$totalAmount"},
-            "discountQty": {"$sum": {"$multiply": ["$quantitySold", {"$ifNull": ["$discountAppliedPercentage", 0]}]}},
-        }},
-    ], allowDiskUse=True).to_list(length=None)
-    if not daily:
-        return None, None, None
-
-    sales = pd.DataFrame({
-        "productId": [str(r["_id"]["p"]) for r in daily],
-        "storeId": [str(r["_id"]["s"]) for r in daily],
-        "date": pd.to_datetime([r["_id"]["d"] for r in daily]).tz_localize(None).normalize(),
-        "qty": [float(r["qty"]) for r in daily],
-        "revenue": [float(r["revenue"]) for r in daily],
-        "discount": [float(r["discountQty"]) / float(r["qty"]) if r["qty"] else 0.0 for r in daily],
-    })
-
-    batch_docs = await db["batches"].find(
-        {"owner": owner},
-        {"productId": 1, "storeId": 1, "initialQuantity": 1, "receivedDate": 1, "expirationDate": 1},
-    ).to_list(length=None)
-    batches = pd.DataFrame({
-        "productId": [str(b["productId"]) for b in batch_docs],
-        "storeId": [str(b["storeId"]) for b in batch_docs],
-        "initial": [float(b["initialQuantity"]) for b in batch_docs],
-        "received": pd.to_datetime([b["receivedDate"] for b in batch_docs]),
-        "expiry": pd.to_datetime([b["expirationDate"] for b in batch_docs]),
-        "order": [str(b["_id"]) for b in batch_docs],
-    })
-    if not batches.empty:
-        for col in ("received", "expiry"):
-            if getattr(batches[col].dt, "tz", None) is not None:
-                batches[col] = batches[col].dt.tz_localize(None)
-
-    product_docs = await db["products"].find(
-        {"owner": owner},
-        {"category": 1, "unit": 1, "shelfLife": 1, "sellingPrice": 1},
-    ).to_list(length=None)
-    products = pd.DataFrame({
-        "productId": [str(p["_id"]) for p in product_docs],
-        "category": [p.get("category") for p in product_docs],
-        "unit": [p.get("unit", "pcs") for p in product_docs],
-        "shelfLife": [p.get("shelfLife") for p in product_docs],
-        "sellingPrice": [float(p.get("sellingPrice") or 0) for p in product_docs],
-    })
-    return sales, batches, products
 
 
 def _note(used_model: bool, history_days: int) -> str:
@@ -182,3 +127,54 @@ async def generate_product_sales_prediction(request: ProductPredictionRequest, d
         "metrics": result["metrics"],
         "runSeconds": report_doc["runSeconds"],
     }
+
+
+class DailyReportRequest(BaseModel):
+    owner_id: str = Field(..., description="Account (User ObjectId)")
+    store_id: Optional[str] = Field(None, description="Only this store (default: every store of the account)")
+    report_date: Optional[date] = Field(None, description="The day the report is for (default: today, UTC)")
+
+
+@app.post("/reports/daily")
+async def create_daily_report(request: DailyReportRequest, db=Depends(get_database)):
+    """Forecast, decide and save today's report with its suggestions. Making it
+    again on the same day replaces that day's report."""
+    owner = _object_id(request.owner_id, "owner_id")
+    store = _object_id(request.store_id, "store_id")
+    try:
+        doc = await daily_report.generate(db, owner, store, request.report_date)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {
+        "status": "success",
+        "reportId": str(doc["_id"]),
+        "reportDate": doc["reportDate"].date().isoformat(),
+        "dataThrough": doc["dataThrough"].date().isoformat(),
+        "headline": doc["headline"],
+        "runSeconds": doc["runSeconds"],
+    }
+
+
+@app.get("/reports/{report_id}/pdf")
+async def daily_report_pdf(report_id: str, owner_id: str, db=Depends(get_database)):
+    owner = _object_id(owner_id, "owner_id")
+    rid = _object_id(report_id, "report_id")
+    report = await db["dailyreports"].find_one({"_id": rid, "owner": owner})
+    if not report:
+        raise HTTPException(status_code=404, detail="Report not found.")
+    # Done / Skipped marks made in the app since the report was made.
+    marks = {}
+    async for s in db["suggestions"].find({"reportId": rid, "userStatus": {"$ne": None}}, {"key": 1, "userStatus": 1}):
+        marks[s["key"]] = s["userStatus"]
+    for store in report["stores"]:
+        for items in store["sections"].values():
+            for s in items:
+                if s["key"] in marks:
+                    s["userStatus"] = marks[s["key"]]
+    user = await db["users"].find_one({"_id": owner}, {"name": 1})
+    pdf = pdf_report.render(report, user.get("name") if user else None)
+    name = f"freshflow-report-{report['reportDate'].date().isoformat()}.pdf"
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})

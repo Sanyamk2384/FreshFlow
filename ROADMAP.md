@@ -1,13 +1,13 @@
 # Roadmap and product notes
 
-Ideas agreed on but not built yet, with the reasoning behind them. Newest
-discussion: 2026-11-16.
+Ideas agreed on, with the reasoning behind them. Newest discussion: 2026-12-07
+(sections 2 and 3 are now built as the daily report; see below).
 
 **Project motto:** reduce the destruction of goods that expire unsold, so that
 what can't be sold is donated to people in need instead of thrown away.
 
-Status legend: **Planned** (agreed, next up) · **Later** · **Parked** (kept in
-mind on purpose, not being built yet).
+Status legend: **Built** · **Planned** (agreed, next up) · **Later** · **Parked**
+(kept in mind on purpose, not being built yet).
 
 ---
 
@@ -42,7 +42,25 @@ industry would be far more work for the same value.
 
 ---
 
-## 2. Pricing and discount intelligence — Planned
+## 2. Pricing and discount intelligence — Built (2026-12-08)
+
+Built as the daily report (`AIModel/app/daily_report.py`, the Daily report page
+and its PDF), differently from the plan below in three ways, decided 2026-12-07:
+
+- **Suggestions only.** Nothing changes a price; the owner marks each suggestion
+  Done or Skipped, and later reports check how it turned out.
+- **No fixed discount steps per group.** Each product's response to discounts is
+  learned from its own sales (shrunk towards its category while there is little
+  data, `elasticity.py`), and a batch's discount is the one that earns the most
+  once the chance of it expiring unsold is played out over many possible futures
+  (`decisions.py`). Clearance below cost falls out of the same sum. Everyday prices
+  stay at least 10% above cost; small one-week price tests are suggested where
+  the response is not known yet.
+- **Data first.** With under 8 weeks of sales the report gives data steps instead
+  of price suggestions.
+
+How well it does, replayed on the demo stores: `sample-data/PATTERNS.md`.
+The plan as first written:
 
 **Problem today:** sales store a discount %, but the forecasting model never
 reads it (`AIModel/app/app.py` only loads product, quantity, amount and date).
@@ -99,7 +117,16 @@ The dashboard should say which one a suggestion is based on.
 
 ---
 
-## 3. "Donate soon" list on the dashboard — Planned (internal only)
+## 3. "Donate soon" list on the dashboard — Built (2026-12-08), in the daily report
+
+Donations are suggested inside the report, before expiry only: folded into a
+discount line ("donate what is left by 08 Dec") when a discount clears most of a
+batch, or on their own when no discount pays. Raw meat and fish are never
+suggested for donation. Outcomes come from the owner's Done / Skipped and from
+the sales and batches after it. Not built: the per-account lead-time setting and
+`canDonate` per group.
+
+The plan as first written:
 
 When the sales history shows that discounting **isn't moving** a batch, stop
 recommending deeper discounts and flag it for donation while it is still safe

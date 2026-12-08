@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { getLatestRiskReport, generateRiskReport } from "../api/riskReport.js";
-import { getLatestInventoryAnalysis, generateInventoryAnalysis } from "../api/inventoryAnalysis.js";
-import { generatePrediction, getLatestPrediction } from "../api/predict.js";
+import { Link } from "react-router-dom";
 import { listStores } from "../api/stores.js";
+import { createDailyReport, getLatestReport } from "../api/reports.js";
 import { extractErrorMessage } from "../api/client.js";
 import Card from "../components/Card.jsx";
 import StatCard from "../components/StatCard.jsx";
@@ -12,146 +11,89 @@ import Select from "../components/Select.jsx";
 import Spinner from "../components/Spinner.jsx";
 import EmptyState from "../components/EmptyState.jsx";
 import ErrorState from "../components/ErrorState.jsx";
-import Table from "../components/Table.jsx";
-import Pagination from "../components/Pagination.jsx";
-import GroupedBarChart from "../components/GroupedBarChart.jsx";
-import { formatCurrency, formatDate, formatNumber } from "../utils/format.js";
-import { RISK_TONE, RISK_LABEL, INVENTORY_STATUS_TONE, INVENTORY_STATUS_LABEL } from "../utils/risk.js";
+import LineChart from "../components/LineChart.jsx";
+import { formatCurrency, formatDate } from "../utils/format.js";
 
-const isNotFound = (error) => error?.response?.status === 404;
-const PAGE_SIZE = 20;
+// At a glance, from the latest daily report. Everything in detail is on the
+// Daily report page.
 
-const qty = (value, unit) => {
-  const n = Math.round((Number(value) || 0) * 10) / 10;
-  return `${formatNumber(n)}${unit && unit !== "pcs" ? ` ${unit}` : ""}`;
-};
-const pct = (value) => (value == null ? "-" : `${Math.round(value * 100)}%`);
-const sellingDaysLabel = (days) => (days <= 0 ? "Expired" : days === 1 ? "Last day" : `${days} days`);
-
-function AccuracyCard({ prediction }) {
-  const metrics = prediction?.metrics;
-  if (!metrics?.model) {
-    return <StatCard label="Forecast error (weekly)" value="-" hint="Shown after a forecast with enough history" />;
-  }
-  const baseline = metrics.baselines?.last28DayAverage;
-  const bias = metrics.model.bias;
-  return (
-    <StatCard
-      label="Forecast error (weekly)"
-      value={`±${pct(metrics.model.weeklyWape)}`}
-      hint={`Last ${metrics.holdoutDays} days hidden and re-forecast. Plain 4-week average: ±${pct(
-        baseline?.weeklyWape,
-      )}. Bias ${bias >= 0 ? "+" : ""}${pct(bias)}.`}
-    />
-  );
-}
+const TOP = 5;
+const SURE_TONE = { High: "success", Medium: "warning", Low: "danger" };
+const shortDay = (iso) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", timeZone: "UTC" });
+const compact = (v) =>
+  v >= 1e5 ? `₹${(v / 1e5).toFixed(1)}L` : v >= 1e3 ? `₹${(v / 1e3).toFixed(0)}k` : `₹${Math.round(v)}`;
 
 export default function Dashboard() {
   const [stores, setStores] = useState([]);
   const [storeId, setStoreId] = useState("");
-  const [prediction, setPrediction] = useState(null);
-  const [view, setView] = useState("act"); // act | expired
-  const [page, setPage] = useState(1);
-
-  const [riskState, setRiskState] = useState({ loading: true, error: null, notFound: false, data: null });
-  const [inventoryState, setInventoryState] = useState({ loading: true, error: null, notFound: false, data: null });
-
-  const [generating, setGenerating] = useState(false);
-  const [generateStep, setGenerateStep] = useState("");
-  const [generateError, setGenerateError] = useState("");
+  const [state, setState] = useState({ loading: true, error: null, report: null });
+  const [making, setMaking] = useState(false);
+  const [makeError, setMakeError] = useState(null);
 
   useEffect(() => {
-    listStores({ limit: 100 }).then((res) => setStores(res.stores || [])).catch(() => {});
+    listStores({ limit: 100 })
+      .then((r) => setStores(r.stores || []))
+      .catch(() => setStores([]));
   }, []);
 
-  const loadReports = useCallback((selectedStoreId) => {
-    getLatestPrediction(selectedStoreId || undefined)
-      .then(setPrediction)
-      .catch(() => setPrediction(null));
-
-    setRiskState((s) => ({ ...s, loading: true, error: null, notFound: false }));
-    getLatestRiskReport(selectedStoreId || undefined)
-      .then((data) => setRiskState({ loading: false, error: null, notFound: false, data }))
-      .catch((error) => {
-        if (isNotFound(error)) setRiskState({ loading: false, error: null, notFound: true, data: null });
-        else setRiskState({ loading: false, error: extractErrorMessage(error), notFound: false, data: null });
-      });
-
-    setInventoryState((s) => ({ ...s, loading: true, error: null, notFound: false }));
-    getLatestInventoryAnalysis(selectedStoreId || undefined)
-      .then((data) => setInventoryState({ loading: false, error: null, notFound: false, data }))
-      .catch((error) => {
-        if (isNotFound(error)) setInventoryState({ loading: false, error: null, notFound: true, data: null });
-        else setInventoryState({ loading: false, error: extractErrorMessage(error), notFound: false, data: null });
-      });
-  }, []);
-
-  useEffect(() => {
-    loadReports(storeId);
-    setPage(1);
-  }, [storeId, loadReports]);
-
-  const handleGenerate = async () => {
-    setGenerating(true);
-    setGenerateError("");
+  const load = useCallback(async () => {
+    setState((s) => ({ ...s, loading: true, error: null }));
     try {
-      setGenerateStep("Forecasting daily sales (about 30 s)...");
-      await generatePrediction({ storeId: storeId || undefined, forecastDays: 30 });
-
-      setGenerateStep("Projecting each batch against the forecast...");
-      await generateRiskReport(storeId || undefined);
-
-      setGenerateStep("Comparing stock with forecast demand...");
-      await generateInventoryAnalysis(storeId || undefined);
-
-      loadReports(storeId);
+      setState({ loading: false, error: null, report: await getLatestReport(storeId) });
     } catch (error) {
-      setGenerateError(extractErrorMessage(error, "Could not generate a new forecast."));
+      setState({ loading: false, error: extractErrorMessage(error), report: null });
+    }
+  }, [storeId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const make = async () => {
+    setMaking(true);
+    setMakeError(null);
+    try {
+      await createDailyReport(storeId);
+      await load();
+    } catch (error) {
+      setMakeError(extractErrorMessage(error, "Could not make the report."));
     } finally {
-      setGenerating(false);
-      setGenerateStep("");
+      setMaking(false);
     }
   };
 
-  const report = riskState.data;
-  const allRisk = useMemo(() => report?.highRiskBatches || [], [report]);
-  const actNow = useMemo(() => allRisk.filter((b) => b.riskLevel !== "CRITICAL_EXPIRED"), [allRisk]);
-  const expired = useMemo(() => allRisk.filter((b) => b.riskLevel === "CRITICAL_EXPIRED"), [allRisk]);
-  const rows = view === "act" ? actNow : expired;
-  const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
-  const currentPage = Math.min(page, pages);
-  const pageRows = rows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
-  // Reports made before the forecast-based version don't have these fields.
-  const legacyReport = report && report.totalWasteValueAtRisk === undefined;
+  const report = state.report;
+  const head = report?.headline;
 
-  // Products that need attention first, then the biggest sellers.
-  const statuses = useMemo(() => {
-    const order = { OUT_OF_STOCK: 0, UNDERSTOCKED: 1, OVERSTOCKED: 2, ADEQUATE: 3 };
-    return [...(inventoryState.data?.productStatuses || [])].sort(
-      (a, b) => order[a.status] - order[b.status] || b.dailyAverageQuantity - a.dailyAverageQuantity,
+  // The most urgent batch actions across the stores in view (data steps first).
+  const top = useMemo(() => {
+    if (!report) return [];
+    const items = report.stores.flatMap((s) =>
+      [...(s.sections.data || []), ...(s.sections.actions || [])].map((item) => ({ ...item, storeName: s.name })),
     );
-  }, [inventoryState.data]);
+    return items.filter((i) => !i.userStatus).slice(0, TOP);
+  }, [report]);
+  const openActions = report
+    ? report.stores.reduce((n, s) => n + (s.sections.actions || []).filter((i) => !i.userStatus).length, 0)
+    : 0;
 
-  const chartData = useMemo(
-    () =>
-      statuses.slice(0, 8).map((s) => ({
-        label: s.name,
-        stock: s.currentStock,
-        predicted: Number(((s.dailyAverageQuantity || 0) * (s.targetCoverDays || 30)).toFixed(1)),
-      })),
-    [statuses],
-  );
+  const chart = report?.charts?.dailyRevenue;
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="font-display text-2xl text-ink">Dashboard</h1>
-          <p className="mt-1 text-sm text-muted">What the sales forecast says needs action today.</p>
+          {report && (
+            <p className="mt-1 text-sm text-muted">
+              From the report of {formatDate(report.reportDate)} - sales up to {formatDate(report.dataThrough)}
+            </p>
+          )}
         </div>
         <div className="flex items-end gap-3">
           <div className="w-48">
-            <Select value={storeId} onChange={(e) => setStoreId(e.target.value)} aria-label="Filter by store">
+            <Select value={storeId} onChange={(e) => setStoreId(e.target.value)} aria-label="Store">
               <option value="">All stores</option>
               {stores.map((s) => (
                 <option key={s._id} value={s._id}>
@@ -160,195 +102,113 @@ export default function Dashboard() {
               ))}
             </Select>
           </div>
-          <Button onClick={handleGenerate} loading={generating}>
-            {generating ? generateStep || "Generating..." : "Run forecast"}
-          </Button>
+          <Link to="/reports">
+            <Button variant="secondary">Open daily report</Button>
+          </Link>
         </div>
       </div>
 
-      {generateError && (
+      {makeError && (
         <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-danger" role="alert">
-          {generateError}
-        </p>
-      )}
-      {legacyReport && (
-        <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-700" role="status">
-          This report was made by the old shelf-life rules. Run the forecast to get predictions from sales.
+          {makeError}
         </p>
       )}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          label="Predicted waste if nothing changes"
-          value={formatCurrency(report?.totalWasteValueAtRisk)}
-          hint={`${formatNumber(actNow.length)} batches forecast not to sell before expiry (cost price)`}
-          tone="danger"
+      {state.loading && !report ? (
+        <Spinner label="Loading..." />
+      ) : state.error ? (
+        <ErrorState message={state.error} onRetry={load} />
+      ) : !report ? (
+        <EmptyState
+          title="No report yet"
+          description="Upload your stores, products, deliveries and sales, then make the first report."
+          action={
+            <Button onClick={make} loading={making}>
+              {making ? "Making report..." : "Make today's report"}
+            </Button>
+          }
         />
-        <StatCard
-          label="Avoidable with the actions below"
-          value={formatCurrency(report?.totalWasteValueAvoidable)}
-          hint="Using sales lifts learned from your past discounts"
-          tone="success"
-        />
-        <StatCard
-          label="Expired, still on the shelf"
-          value={formatCurrency(report?.expiredStockValue)}
-          hint={`${formatNumber(expired.length)} batches to remove (expired in the last 7 days)`}
-          tone="warning"
-        />
-        <AccuracyCard prediction={prediction} />
-      </div>
+      ) : (
+        <>
+          <Card>
+            <p className="text-base text-ink">{head.text}</p>
+          </Card>
 
-      {prediction && (
-        <p className="-mt-2 text-xs text-muted">
-          Daily sales forecast for every product in every store from {formatDate(prediction.forecastStartDate)}, learned
-          from {formatNumber(prediction.trainingDays)} days of sales
-          {prediction.runSeconds ? ` (took ${prediction.runSeconds} s)` : ""}.
-        </p>
-      )}
-
-      <Card>
-        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="font-display text-lg text-ink">Batches that won&apos;t sell in time</h2>
-            <p className="text-xs text-muted">Each batch played forward against the sales forecast, soonest expiry first.</p>
-          </div>
-          <div className="flex items-center gap-2">
-            {[
-              ["act", `Act now (${actNow.length})`],
-              ["expired", `Expired (${expired.length})`],
-            ].map(([value, label]) => (
-              <button
-                key={value}
-                onClick={() => {
-                  setView(value);
-                  setPage(1);
-                }}
-                className={`rounded-full border px-3 py-1 text-xs font-medium ${
-                  view === value ? "border-ink bg-ink text-canvas" : "border-hairline text-muted hover:text-ink"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {riskState.loading ? (
-          <Spinner label="Loading at-risk batches..." />
-        ) : riskState.error ? (
-          <ErrorState message={riskState.error} onRetry={() => loadReports(storeId)} />
-        ) : riskState.notFound || !report ? (
-          <EmptyState
-            title="No forecast yet"
-            description="Upload sales and inventory data, then run a forecast to see which batches need action."
-            action={
-              <Button variant="secondary" size="sm" onClick={handleGenerate} loading={generating}>
-                Run forecast now
-              </Button>
-            }
-          />
-        ) : rows.length === 0 ? (
-          <EmptyState
-            title={view === "act" ? "Everything on the shelf is forecast to sell in time" : "No expired stock on the shelf"}
-            description="Run the forecast again after new sales or deliveries."
-          />
-        ) : (
-          <>
-            <Table
-              columns={
-                view === "act"
-                  ? ["Product", "Batch", "Qty left", "Selling days", "Forecast unsold", "Risk", "Recommended action"]
-                  : ["Product", "Batch", "Qty left", "Expired on", "Value (cost)", "Action"]
-              }
-            >
-              {pageRows.map((batch) => (
-                <tr key={`${batch.batchId}-${batch.storeId}`}>
-                  <td className="px-4 py-3">
-                    <div className="font-medium text-ink">{batch.name}</div>
-                    {batch.storeName && !storeId && <div className="text-xs text-muted">{batch.storeName}</div>}
-                  </td>
-                  <td className="px-4 py-3 font-mono text-xs text-muted">{batch.batchId}</td>
-                  <td className="px-4 py-3">{qty(batch.quantityRemaining, batch.unit)}</td>
-                  {view === "act" ? (
-                    <>
-                      <td className="px-4 py-3">{sellingDaysLabel(batch.daysToExpire)}</td>
-                      <td className="px-4 py-3">
-                        <div>{qty(batch.predictedUnsoldQuantity, batch.unit)}</div>
-                        <div className="text-xs text-muted">{formatCurrency(batch.wasteValueAtRisk)}</div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <Badge tone={RISK_TONE[batch.riskLevel]}>{RISK_LABEL[batch.riskLevel]}</Badge>
-                      </td>
-                      <td className="px-4 py-3 text-ink">
-                        <div>{batch.recommendedAction}</div>
-                        {batch.wasteValueAvoided > 0 && (
-                          <div className="text-xs text-emerald-700">
-                            Saves {formatCurrency(batch.wasteValueAvoided)}
-                            {batch.unsoldAfterDiscount > 0 && `, ${qty(batch.unsoldAfterDiscount, batch.unit)} still left`}
-                          </div>
-                        )}
-                      </td>
-                    </>
-                  ) : (
-                    <>
-                      <td className="px-4 py-3 text-muted">{formatDate(batch.expirationDate)}</td>
-                      <td className="px-4 py-3">{formatCurrency(batch.wasteValueAtRisk)}</td>
-                      <td className="px-4 py-3 text-ink">{batch.recommendedAction}</td>
-                    </>
-                  )}
-                </tr>
-              ))}
-            </Table>
-            <Pagination page={currentPage} pages={pages} onPageChange={setPage} />
-          </>
-        )}
-      </Card>
-
-      <Card>
-        <div className="mb-4 flex items-center justify-between">
-          <div>
-            <h2 className="font-display text-lg text-ink">Stock vs forecast demand</h2>
-            <p className="text-xs text-muted">
-              Products needing attention first. Days shown = how long the stock lasts at forecast sales.
-            </p>
-          </div>
-          {inventoryState.data && (
-            <span className="text-xs text-muted">Generated {formatDate(inventoryState.data.generatedAt)}</span>
-          )}
-        </div>
-
-        {inventoryState.loading ? (
-          <Spinner label="Loading inventory analysis..." />
-        ) : inventoryState.error ? (
-          <ErrorState message={inventoryState.error} onRetry={() => loadReports(storeId)} />
-        ) : inventoryState.notFound || !chartData.length ? (
-          <EmptyState title="No inventory analysis yet" description="Run a forecast to compare stock levels against predicted demand." />
-        ) : (
-          <>
-            <GroupedBarChart
-              data={chartData}
-              seriesA={{ key: "stock", label: "Current stock", color: "#111111" }}
-              seriesB={{ key: "predicted", label: "Forecast sales over the days of stock it should hold", color: "#3b82f6" }}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <StatCard
+              label="Sales, last day"
+              value={formatCurrency(head.salesLastDay)}
+              hint={head.usualForThatDay ? `usual ${formatCurrency(head.usualForThatDay)}` : undefined}
             />
-            <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {statuses.slice(0, 8).map((p) => (
-                <div
-                  key={p.productId}
-                  className="flex items-center justify-between gap-2 rounded-md bg-surface-soft px-3 py-2"
-                  title={p.suggestedAction}
-                >
-                  <span className="truncate text-xs font-medium text-ink">
-                    {p.name}
-                    {p.daysOfSupply != null && <span className="ml-1 font-normal text-muted">{p.daysOfSupply}d</span>}
-                  </span>
-                  <Badge tone={INVENTORY_STATUS_TONE[p.status]}>{INVENTORY_STATUS_LABEL[p.status]}</Badge>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
-      </Card>
+            <StatCard
+              label="Waste, last 7 days"
+              value={formatCurrency(head.waste7)}
+              hint={head.wastePrev7 != null ? `week before ${formatCurrency(head.wastePrev7)}` : "at cost"}
+              tone="warning"
+            />
+            <StatCard label="Likely to expire unsold" value={formatCurrency(head.atRisk)} hint="at cost" tone="danger" />
+            <StatCard label="To do today" value={`${openActions} + ${head.orders}`} hint="batch actions + orders" />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
+            <Card className="lg:col-span-3">
+              <div className="mb-2 flex items-center justify-between">
+                <h2 className="font-display text-lg text-ink">Do first</h2>
+                <Link to="/reports" className="text-xs text-muted underline hover:text-ink">
+                  All {openActions} actions and {head.orders} orders
+                </Link>
+              </div>
+              {top.length ? (
+                <ul>
+                  {top.map((item) => (
+                    <li key={item._id || item.key} className="flex items-start justify-between gap-3 border-b border-hairline py-2.5 last:border-0">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-ink">{item.title}</p>
+                        {report.stores.length > 1 && <p className="text-xs text-muted">{item.storeName}</p>}
+                      </div>
+                      <Badge tone={SURE_TONE[item.confidence] || "neutral"}>{item.confidence}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-muted">Nothing urgent on the shelf.</p>
+              )}
+            </Card>
+
+            <Card className="lg:col-span-2">
+              <h2 className="font-display text-lg text-ink">What changed</h2>
+              {report.changes?.length ? (
+                <ul className="mt-2 flex flex-col gap-2 text-sm text-body">
+                  {report.changes.slice(0, 4).map((c, i) => (
+                    <li key={i}>{c.text}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-2 text-sm text-muted">Nothing notable since the last report.</p>
+              )}
+              {report.outcomes?.checked > 0 && (
+                <p className="mt-4 border-t border-hairline pt-3 text-sm text-body">
+                  Earlier suggestions: {report.outcomes.followed} of {report.outcomes.checked} followed, saving about{" "}
+                  {formatCurrency(report.outcomes.saved)}.
+                </p>
+              )}
+            </Card>
+          </div>
+
+          {chart?.series?.length > 0 && (
+            <Card>
+              <h2 className="mb-2 font-display text-lg text-ink">Sales, last 4 weeks</h2>
+              <LineChart
+                title="Daily sales for the last 4 weeks"
+                labels={chart.dates}
+                series={chart.series.slice(0, 3).map((s) => ({ name: s.name, values: s.values }))}
+                format={compact}
+                formatLabel={shortDay}
+              />
+            </Card>
+          )}
+        </>
+      )}
     </div>
   );
 }

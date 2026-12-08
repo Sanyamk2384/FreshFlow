@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import warnings
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -27,9 +28,15 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy import stats as sps
 from sklearn.ensemble import HistGradientBoostingRegressor
 
-FESTIVALS = json.loads((Path(__file__).with_name("festivals.json")).read_text(encoding="utf-8"))["festivals"]
+_CALENDAR = json.loads((Path(__file__).with_name("festivals.json")).read_text(encoding="utf-8"))
+FESTIVALS = _CALENDAR["festivals"]
+TAG_KEYWORDS = {tag: [re.compile(r"\b" + re.escape(w) + r"\b", re.I) for w in words]
+                for tag, words in _CALENDAR.get("tagKeywords", {}).items()}
+TAG_CATEGORIES = _CALENDAR.get("tagCategories", {})
+PRIOR_TRUST = 0.75  # share of a festival's typical effect used before the product's own is known
 
 BACKTEST_DAYS = 28
 MIN_HISTORY_FOR_MODEL = 56   # days of data needed before the model is used at all
@@ -57,6 +64,18 @@ class Panel:
     shelf_life: np.ndarray
     first_day: np.ndarray  # index of first sale per series
     categories: list = field(default_factory=list)
+    # True where the oldest batch on the shelf was close to its expiry: a discount
+    # that day is most likely a clearance markdown, not a promotion.
+    near_expiry: np.ndarray | None = None
+    # How strongly each series' sales respond to a discount (elasticity, from
+    # elasticity.py): used to turn discounted days back into full-price sales.
+    response: np.ndarray | None = None
+    # Demand: sales, except on sold-out days, where it is the expected demand given
+    # that it was at least what sold (see unconstrain). NaN on empty-shelf days.
+    demand: np.ndarray | None = None
+    # Typical festival effect per series (S x festivals) from its tags, 1 = none:
+    # used until the series has been through that festival in the data.
+    festival_prior: np.ndarray | None = None
 
 
 def build_panel(sales: pd.DataFrame, batches: pd.DataFrame, products: pd.DataFrame) -> Panel:
@@ -83,7 +102,8 @@ def build_panel(sales: pd.DataFrame, batches: pd.DataFrame, products: pd.DataFra
     price[row, day] = np.where(np.isfinite(list_price), list_price, np.nan)
     price = pd.DataFrame(price).ffill(axis=1).bfill(axis=1).to_numpy()
 
-    sold_out, empty = _shelf_masks(keys, qty, dates, batches)
+    sold_out, empty, near_expiry = _shelf_masks(keys, qty, dates, batches)
+    demand = unconstrain(qty, sold_out, empty)
     observed = qty.copy()
     observed[sold_out | empty] = np.nan
     available = qty.copy()
@@ -99,12 +119,102 @@ def build_panel(sales: pd.DataFrame, batches: pd.DataFrame, products: pd.DataFra
     shelf_life = np.array([float(info.at[p, "shelfLife"]) if p in info.index else np.nan for p, _ in keys])
     first_day = np.argmax(qty > 0, axis=1)
 
-    return Panel(keys, dates, qty, observed, available, discount, price, category,
-                 np.array([store_code[s] for _, s in keys]), is_weighed, shelf_life, first_day, categories)
+    panel = Panel(keys, dates, qty, observed, available, discount, price, category,
+                  np.array([store_code[s] for _, s in keys]), is_weighed, shelf_life, first_day, categories,
+                  near_expiry)
+    from .elasticity import estimate  # imports this module
+    learned = estimate(panel)
+    panel.response = np.array([learned.mean[learned.index[p]] for p, _ in keys])
+    panel.demand = demand
+    names = info["name"] if "name" in info.columns else None
+    tags = [product_tags(names.at[p] if names is not None and p in info.index else "",
+                         info.at[p, "category"] if p in info.index else "") for p, _ in keys]
+    panel.festival_prior = np.array([[_effect(fest, t) for fest in FESTIVALS] for t in tags]).reshape(S, len(FESTIVALS))
+    return panel
 
 
-def _shelf_masks(keys, qty, dates, batches: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
-    """(sold_out, empty): the shelf ran out during the day / had nothing all day.
+def product_tags(name, category) -> set:
+    """Festival tags from words in a product's name and from its category."""
+    name = name if isinstance(name, str) else ""
+    tags = {tag for tag, words in TAG_KEYWORDS.items() if any(w.search(name) for w in words)}
+    return tags | set(TAG_CATEGORIES.get(category, []))
+
+
+def _effect(fest: dict, tags: set) -> float:
+    effect = 1.0
+    for tag in tags:
+        effect *= fest["effects"].get(tag, 1.0)
+    return effect
+
+
+UNCONSTRAIN_BLOCK = 28
+UNCONSTRAIN_MAX = 2.0   # demand estimate at most this times the block's average sales
+UNCONSTRAIN_ALPHA = 0.15  # day-to-day spread assumed when filling in sold-out days (uncertainty.DEFAULT_ALPHA)
+
+
+def unconstrain(qty: np.ndarray, sold_out: np.ndarray, empty: np.ndarray) -> np.ndarray:
+    """Demand behind the sales. On a sold-out day, sales only say demand was at
+    least that much; a shop that runs out most days records its stock, not its
+    customers, and a forecast built on that keeps the shelf short for ever.
+
+    Per series and 4-week block, fit an average daily demand mu with sold-out days
+    treated as "at least" (EM: a sold-out day counts as E[X | X >= sales], see
+    _tail_mean), then put that on each sold-out day. When nearly every day sold out
+    there is little to go on, so mu is capped at twice the block's average sales.
+    Loose (kg) items are treated in 100 g steps."""
+    S, T = qty.shape
+    out = np.where(empty, np.nan, qty.astype(float))
+    if not sold_out.any():
+        return out
+    for lo in range(0, T, UNCONSTRAIN_BLOCK):
+        hi = min(T, lo + UNCONSTRAIN_BLOCK)
+        cen = sold_out[:, lo:hi] & ~empty[:, lo:hi]
+        rows = np.nonzero(cen.any(axis=1))[0]
+        if not len(rows):
+            continue
+        q = qty[rows, lo:hi].astype(float)
+        seen = ~empty[rows, lo:hi]
+        c = cen[rows]
+        # kg items: work in 100 g units so the count steps are small enough
+        scale = np.where((np.abs(q - np.round(q)) > 1e-6).any(axis=1), 10.0, 1.0)[:, None]
+        x = q * scale
+        n = seen.sum(axis=1)
+        avg = np.where(n > 0, np.where(seen, x, 0).sum(axis=1) / np.maximum(n, 1), 0)
+        cap = np.maximum(avg * UNCONSTRAIN_MAX, 0.5)
+        mu = np.maximum(avg, 0.5)
+        for _ in range(25):
+            e = _tail_mean(mu[:, None], x)
+            filled = np.where(c, e, x)
+            new = np.where(n > 0, np.where(seen, filled, 0).sum(axis=1) / np.maximum(n, 1), mu)
+            new = np.minimum(new, cap)
+            if np.max(np.abs(new - mu)) < 1e-3:
+                mu = new
+                break
+            mu = new
+        e = np.minimum(_tail_mean(mu[:, None], x), cap[:, None] * 1.5)
+        block = np.where(c, np.maximum(e, x), x) / scale
+        out[rows, lo:hi] = np.where(seen, block, np.nan)
+    return out
+
+
+def _tail_mean(mu: np.ndarray, c: np.ndarray, alpha: float = UNCONSTRAIN_ALPHA) -> np.ndarray:
+    """E[X | X >= c] for X negative binomial with mean mu and variance mu + alpha mu^2
+    (shoppers' days vary more than a Poisson count), c rounded down to a whole count.
+    Uses x pmf(x; r, p) = mu pmf(x - 1; r + 1, p), so E[X; X >= k] = mu P(Y >= k - 1)."""
+    k = np.floor(c)
+    r = 1.0 / alpha
+    p = r / (r + np.maximum(mu, 1e-9))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        num = sps.nbinom.sf(k - 2, r + 1, p)   # P(Y >= k-1), Y ~ NB(r+1, p)
+        den = sps.nbinom.sf(k - 1, r, p)       # P(X >= k)
+        e = mu * num / den
+    # far in the tail the ratio underflows: E[X | X >= k] is then about k
+    return np.where(np.isfinite(e) & (den > 1e-12), np.maximum(e, k), k + 0.5)
+
+
+def _shelf_masks(keys, qty, dates, batches: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(sold_out, empty, near_expiry): the shelf ran out during the day / had nothing
+    all day / its oldest batch had under 10% of its life (at least 2 days) left.
     On a sold-out day true demand was higher than sales; on an empty day it is unknown.
 
     Replays the server's allocation: on day d a batch is on the shelf when
@@ -113,8 +223,9 @@ def _shelf_masks(keys, qty, dates, batches: pd.DataFrame) -> tuple[np.ndarray, n
     S, T = qty.shape
     mask = np.zeros((S, T), dtype=bool)
     empty = np.zeros((S, T), dtype=bool)
+    near = np.zeros((S, T), dtype=bool)
     if batches.empty:
-        return mask, empty
+        return mask, empty, near
     start = dates[0]
     b = batches.copy()
     b["r"] = (b["received"] - start).dt.days
@@ -127,9 +238,12 @@ def _shelf_masks(keys, qty, dates, batches: pd.DataFrame) -> tuple[np.ndarray, n
         if g is None:
             continue
         r, e = g["r"].to_numpy(), g["e"].to_numpy()
+        window = np.maximum(2, np.round(0.1 * (e - r)))
         remaining = g["initial"].to_numpy().astype(float).copy()
         for d in range(T):
             live = np.nonzero((r <= d) & (e > d) & (remaining > EPS))[0]
+            if len(live):
+                near[i, d] = e[live[0]] - d <= window[live[0]]
             stock = remaining[live].sum()
             sold = qty[i, d]
             if stock <= EPS and sold <= EPS:
@@ -143,7 +257,7 @@ def _shelf_masks(keys, qty, dates, batches: pd.DataFrame) -> tuple[np.ndarray, n
                 take = min(remaining[j], left)
                 remaining[j] -= take
                 left -= take
-    return mask, empty
+    return mask, empty, near
 
 
 # ----------------------------------------------------------------------- features
@@ -214,17 +328,22 @@ CATEGORICAL = ["category", "store", "dow"]
 # weekday it fingerprints single training dates).
 
 
-def origin_stats(Y: np.ndarray, A: np.ndarray, P: np.ndarray, origins: np.ndarray, dates_start) -> dict:
+def origin_stats(Y: np.ndarray, A: np.ndarray, P: np.ndarray, origins: np.ndarray, dates_start,
+                 D: np.ndarray | None = None, response: np.ndarray | None = None) -> dict:
     """What is known on each forecast date (S x O). The level - average daily sales
     over the last 4 weeks of days that had stock - scales every forecast for that
     series; the model only learns multipliers on top of it. (Momentum features were
-    tried and dropped: with one year of history they chased seasonal trends.)"""
+    tried and dropped: with one year of history they chased seasonal trends.)
+
+    Discounted days count at what they would have sold at full price (sales divided
+    by the product's learned discount response): a shop that marks a product down
+    most days would otherwise teach the model that the marked-down rate is normal,
+    and every forecast at full price would be too high."""
+    if D is not None and response is not None:
+        A = A * (1 - np.clip(D, 0, 90) / 100) ** response[:, None]
     m7 = _window_mean(A, origins, 7, 2)
-    m28 = _window_mean(A, origins, 28, 10)
-    m56 = _window_mean(A, origins, 56, 10)
-    m91 = _window_mean(A, origins, 91, 10)
-    level = m28
-    for fallback in (m56, m91, m7):
+    level = _window_mean(A, origins, 28, 10)
+    for fallback in (_window_mean(A, origins, 56, 10), _window_mean(A, origins, 91, 10), m7):
         level = np.where(np.isnan(level), fallback, level)
     # Not stocked for 3 months (out of season, delisted): forecast nothing.
     stocked = ~np.isnan(level)
@@ -308,15 +427,25 @@ def _new_model() -> HistGradientBoostingRegressor:
     )
 
 
+def _targets(panel: Panel, until: int) -> np.ndarray:
+    """What the model learns to forecast: demand (sold-out days estimated)."""
+    return (panel.demand if panel.demand is not None else panel.observed)[:, :until]
+
+
+def _levels(panel: Panel, until: int) -> np.ndarray:
+    return (panel.demand if panel.demand is not None else panel.available)[:, :until]
+
+
 def train(panel: Panel, until: int) -> HistGradientBoostingRegressor | None:
     """Learn to forecast 1..MAX_HORIZON days ahead from past forecast dates.
     Only targets before `until` on which demand was actually seen are used."""
     rng = np.random.default_rng(7)
-    Y, D = panel.observed[:, :until], panel.discount[:, :until]
+    Y, D = _targets(panel, until), panel.discount[:, :until]
     candidates = np.arange(28, until)
     if len(candidates) == 0:
         return None
-    stats_all = origin_stats(Y, panel.available[:, :until], panel.price[:, :until], candidates, panel.dates[0])
+    stats_all = origin_stats(Y, _levels(panel, until), panel.price[:, :until], candidates, panel.dates[0],
+                             panel.discount[:, :until], panel.response)
     frames, targets, weights = [], [], []
     for h in range(1, MAX_HORIZON + 1):
         valid = np.nonzero(candidates + h - 1 < until)[0]
@@ -342,17 +471,40 @@ def forecast(panel: Panel, model, origin: int, horizon: int, discount: float = 0
     """Daily forecast (S x horizon) for the days from index `origin`, using only the
     history before it. `discount` is the % assumed on every future day."""
     S = panel.qty.shape[0]
-    Y = panel.observed[:, :origin]
+    Y = _targets(panel, origin)
     D = np.concatenate([panel.discount[:, :origin], np.full((S, horizon), float(discount))], axis=1)
     o = np.array([origin])
-    stats = origin_stats(Y, panel.available[:, :origin], panel.price[:, :origin], o, panel.dates[0])
+    stats = origin_stats(Y, _levels(panel, origin), panel.price[:, :origin], o, panel.dates[0],
+                         panel.discount[:, :origin], panel.response)
     out = np.zeros((S, horizon))
+    prior = festival_boost(panel, stats["uplifts"], origin, horizon)
     for h in range(1, horizon + 1):
         X, level, _ = pair_features(panel, Y, D, stats, o, h)
         # No model yet: recent average. The multiplier is capped so a product
         # coming back from a near-zero level can't explode.
         pred = level if model is None else np.clip(model.predict(X), 0, MAX_RATIO) * level
-        out[:, h - 1] = np.where(stats["stocked"][:, 0], np.maximum(pred, 0), 0.0)
+        out[:, h - 1] = np.where(stats["stocked"][:, 0], np.maximum(pred * prior[:, h - 1], 0), 0.0)
+    return out
+
+
+def festival_boost(panel: Panel, uplifts, origin: int, horizon: int) -> np.ndarray:
+    """(S x horizon) multiplier for festivals the series has not been through in the
+    data: the festival's typical effect for its tags (festivals.json), ramped like the
+    calendar and trusted at PRIOR_TRUST. A series with its own past uplift for that
+    festival gets 1 (the model uses its own number)."""
+    S = panel.qty.shape[0]
+    out = np.ones((S, horizon))
+    if panel.festival_prior is None:
+        return out
+    days = pd.date_range(panel.dates[0] + pd.Timedelta(days=int(origin)), periods=horizon, freq="D")
+    fest = festival_intensity(days)  # horizon x F
+    for f in range(fest.shape[1]):
+        if not (fest[:, f] > 0).any():
+            continue
+        past = [u for end, u in uplifts[f] if end <= origin]
+        known = ~np.isnan(past[-1]) if past else np.zeros(S, dtype=bool)
+        effect = np.where(known, 1.0, panel.festival_prior[:, f])
+        out *= 1 + (effect[:, None] - 1) * fest[None, :, f] * PRIOR_TRUST
     return out
 
 
@@ -370,8 +522,10 @@ def _bias(actual: np.ndarray, predicted: np.ndarray) -> float | None:
     return None if total <= 0 else float((predicted[ok].sum() - total) / total)
 
 
-def backtest(panel: Panel) -> dict | None:
-    """Hide the last 28 days, forecast them, and compare with simple baselines."""
+def backtest(panel: Panel) -> tuple[dict, np.ndarray, np.ndarray] | None:
+    """Hide the last 28 days, forecast them, and compare with simple baselines.
+    Returns (metrics, forecast, actual) - the last two (S x 28) also tell how far
+    real sales scatter around the forecast (see uncertainty.py)."""
     T = panel.qty.shape[1]
     cutoff = T - BACKTEST_DAYS
     if cutoff < MIN_HISTORY_FOR_MODEL:
@@ -402,7 +556,7 @@ def backtest(panel: Panel) -> dict | None:
         "weeklyWape": _wape(act_week, weekly(p)),
         "bias": _bias(actual, p),
     }
-    return {
+    metrics = {
         "holdoutDays": BACKTEST_DAYS,
         "holdoutStart": panel.dates[cutoff].date().isoformat(),
         "model": score(pred),
@@ -411,6 +565,7 @@ def backtest(panel: Panel) -> dict | None:
             "sameWeekdayLast4Weeks": score(weekday),
         },
     }
+    return metrics, pred, actual
 
 
 def discount_lift(panel: Panel, model, origin: int, base: np.ndarray) -> list[dict]:
@@ -442,19 +597,22 @@ def discount_lift(panel: Panel, model, origin: int, base: np.ndarray) -> list[di
 
 
 def run(sales: pd.DataFrame, batches: pd.DataFrame, products: pd.DataFrame, horizon: int,
-        evaluate: bool = True) -> dict:
+        evaluate: bool = True, lifts: bool = True) -> dict:
     panel = build_panel(sales, batches, products)
     T = panel.qty.shape[1]
     model = train(panel, T) if T >= MIN_HISTORY_FOR_MODEL else None
     daily = forecast(panel, model, T, horizon)
     history_days = T - panel.first_day
+    tested = backtest(panel) if evaluate and model is not None else None
     return {
         "panel": panel,
+        "model": model,
         "forecastStartDate": (panel.dates[-1] + timedelta(days=1)).date(),
         "daily": daily,
         "historyDays": history_days,
         "usedModel": model is not None,
-        "metrics": backtest(panel) if evaluate and model is not None else None,
-        "discountLift": discount_lift(panel, model, T, daily),
+        "metrics": tested[0] if tested else None,
+        "holdout": (tested[1], tested[2]) if tested else None,
+        "discountLift": discount_lift(panel, model, T, daily) if lifts else [],
         "trainingDays": int(T),
     }

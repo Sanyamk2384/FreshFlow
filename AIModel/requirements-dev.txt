@@ -1,0 +1,3 @@
+# Tests and dev tools (not deployed)
+-r requirements.txt
+pytest==9.2.0

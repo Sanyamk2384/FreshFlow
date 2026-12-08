@@ -32,3 +32,6 @@ client1/dist/
 
 # Local verification scratch space (playwright scripts, screenshots)
 .scratch/
+
+# Replay outputs (AIModel/replay.py)
+AIModel/replay-results/

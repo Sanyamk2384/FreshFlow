@@ -156,6 +156,27 @@ Configures one Vercel project with three services: `frontend` (this repo's `fron
 
 **Affects API:** No change to request/response shape. Verified locally: all three `node --test` tests pass, and re-ran the full upload -> predict -> risk-report -> inventory-analysis pipeline plus a full browser smoke test against the running app with zero regressions.
 
+### 2026-12-08 — Daily report: suggestion engine, PDF, report routes
+
+**AI service** (`AIModel/app`): `POST /reports/daily` makes the day's report for an
+account (optionally one store) and saves it in `dailyreports`, its suggestions in
+`suggestions` and a weekly model cache in `modelstates`. `GET /reports/{id}/pdf`
+renders it (reportlab). New modules: `data.py` (loading), `uncertainty.py`
+(forecast spread), `simulate.py` (futures played through the batches),
+`elasticity.py` (discount response), `decisions.py` (orders, batch actions,
+prices), `daily_report.py`, `pdf_report.py`. `forecasting.py` now estimates demand
+on sold-out days, counts discounted days at full price and adds festival effects
+from product names until a product has been through that festival.
+
+**Server**: `/api/reports` (auth required): `POST /daily` (calls the AI service),
+`GET /` (list), `GET /latest`, `GET /:id`, `GET /:id/pdf`, `PATCH
+/suggestions/:id` with `{ status: "done" | "skipped" | null }`. Models
+`DailyReport` and `Suggestion` read the AI service's collections (open schemas).
+CORS exposes `Content-Disposition` so the browser gets the PDF's file name.
+
+**Demo data**: `server/scripts/load-sample.mjs` loads the five demo accounts in
+`sample-data/users/` through the upload code.
+
 ## Issues found but not fixed (left alone on purpose)
 
 - **Inconsistent success response shapes** across controllers (`{success, data}` vs `{success, batches, pagination}` vs `{success, pagination, data}`). Not fixed because normalizing it would change the existing API contract across every endpoint for cosmetic reasons only. The frontend's API layer handles each shape explicitly instead.
