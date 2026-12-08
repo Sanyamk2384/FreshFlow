@@ -177,6 +177,13 @@ CORS exposes `Content-Disposition` so the browser gets the PDF's file name.
 **Demo data**: `server/scripts/load-sample.mjs` loads the five demo accounts in
 `sample-data/users/` through the upload code.
 
+### 2026-12-08 — Remove the old prediction model
+
+Deleted `AIModel/app/ML_pipeline.py` (the per-request model, replaced by
+`forecasting.py` and the daily report) and `AIModel/app/schemas.py` (never
+imported). Nothing referenced either file. The notes about them below are kept
+as history.
+
 ## Issues found but not fixed (left alone on purpose)
 
 - **Inconsistent success response shapes** across controllers (`{success, data}` vs `{success, batches, pagination}` vs `{success, pagination, data}`). Not fixed because normalizing it would change the existing API contract across every endpoint for cosmetic reasons only. The frontend's API layer handles each shape explicitly instead.
